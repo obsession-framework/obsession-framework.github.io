@@ -1,0 +1,106 @@
+---
+title: Rendering and hydration
+description: How the server writes a page, and how the browser makes the same HTML interactive.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+A page lives in two places. The server writes it one time, as HTML. Then the browser keeps it alive.
+The difficult part is the hand-over between the two: the browser must continue exactly where the
+server stopped, without a second render and without a flash of changed content. This page explains
+how Obsession does it.
+
+## The server writes a stream
+
+The generated renderer writes the page from top to bottom, in the order of the document. It writes
+constant parts as prepared byte arrays and escapes the dynamic values as it writes them. It does not
+build a tree of objects or a string of the whole page. The output goes through a buffer into the
+response, so the network sees a few large writes and not many small ones.
+
+The page shell flushes the response after the `<head>`. Thus the browser starts to download the
+script and the stylesheet while the server still writes the body.
+
+## Markers in the HTML
+
+The server leaves small marks for the browser. Look at a part of a page with a list. The example is
+simplified, and the exact numbers depend on the page:
+
+```html
+<!--$k2q7ra id=0 ref=0-->
+<main>
+  <h1>Todo</h1>
+  <ul><!--$ id=0-->
+    <!--$ k=1--><li><input type="checkbox" o:id="0" checked><span o:id="1">Read the docs</span></li><!--/-->
+    <!--$ k=2--><li><input type="checkbox" o:id="0"><span o:id="1">Build a page</span></li><!--/-->
+  <!--/--></ul>
+  <footer o:id="0">1 left</footer>
+</main>
+<!--/-->
+<script type="application/json" id="o:state">{"0":{"s":{"tasks":[...]}}}</script>
+```
+
+There are three kinds of marks, and each one answers one question of the browser.
+
+A pair of comments, `<!--$...-->` and `<!--/-->`, marks a **boundary**: a component, a list, a row
+or a condition. It answers the question "which part of the page is this?". `k2q7ra` is the id of
+the component class, `id=` is the place of the boundary in its parent, and `k=` is the key of a row.
+Comments do not change the layout, so the marks are invisible.
+
+The attribute `o:id` marks an element that can change: its text, an attribute or an event. It
+answers the question "which element must I connect?". The number is the address from the build
+plan. Only these elements get the attribute. A static element has no mark.
+
+The JSON in `o:state` holds the state and the props of each boundary that has them. It answers the
+question "with which values do I start?". `ref=0` in the comment points to the record `"0"` in the
+JSON.
+
+## The browser takes over
+
+When the bundle of the page loads, the runtime does the hydration. First it walks over the DOM one
+time and finds the boundaries and the `o:id` elements. Then it parses the JSON of `o:state`. Then
+each boundary runs its generated function. After that the runtime waits: effects run again only
+when a signal changes.
+
+The generated function of a boundary is short. It makes a signal for each state field, takes the
+elements by their addresses, adds the event listeners and creates the effects. It does not write
+into the DOM during hydration, because the HTML already shows the correct values. The first write
+happens at the first change of state.
+
+Click and key events use **delegation**: the runtime has one listener for each type of event on the
+document, and it finds the handler of the element when the event arrives. A page with a thousand
+rows thus has two listeners, not two thousand.
+
+## Lists, conditions and content in the browser
+
+Three kinds of boundaries can change their structure, and each has a small region manager in the
+runtime.
+
+A **list** compares the old keys and the new keys when the list changes. It moves the rows that
+moved, removes the rows that went away, and creates rows for new items. The browser creates a new
+row from a template that the build wrote into the bundle, and the row gets its state from the
+initializers and the arguments, as described in [State](/concepts/state/).
+
+A **condition** keeps one branch at a time. When the condition changes, it removes the old branch
+and creates the other one from its template.
+
+A **slot** puts the content that a parent passed into the place that the child chose. The content
+stays connected to the state of the parent.
+
+## When something does not match
+
+The HTML can differ from what the bundle expects, for example when a proxy or a browser extension
+changes the markup, or when the server and the bundle come from different builds. The runtime checks
+each boundary before it connects it. When a check fails, the boundary stays static HTML, and the
+runtime writes the reason to the console. The rest of the page works. The runtime never removes
+content that it does not understand.
+
+When the render failed on the server, the page contains a failure record instead of the state. The
+runtime then shows the error page from the template that the server wrote. The page
+[Errors and failures](/server/errors/) describes this case.
+
+<Aside type="note">
+The runtime is about 29 KB of minified JavaScript (about 11 KB with gzip), and it is the same for
+all pages. It uses the
+`alien-signals` library for signals and helpers from `dom-expressions` for the DOM. The bundle of a
+page contains only the code of its own components.
+</Aside>

@@ -1,0 +1,132 @@
+---
+title: Pages and the head
+description: Give a component a URL, a title and the tags of the document head.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+A page is a component with `@Page`. The annotation makes the class its own endpoint: you do not
+write a controller, and you do not register a route. When the processor finds a page, it writes a
+**page shell**, a class that writes the whole HTML document around the component. When the
+application starts, the Spring module finds all page shells and maps each one to its path.
+
+```java
+@Page(path = "/orders", title = "Orders", lang = "en")
+public class OrdersPage implements ReactiveComponent {
+    // ...
+}
+```
+
+## The annotation
+
+`path` is the URL of the page. It is `/` or a sequence of segments, each with a `/` before it, for
+example `/orders` or `/admin/users`. A segment can contain letters, digits, `.`, `_`, `~` and `-`.
+The path does not end with `/`. Two pages cannot have the same path; the compiler reports both.
+
+`title` is the text of `<title>`. It is optional, and you can give a title in the head method
+instead (see below). `lang` is the value of the `lang` attribute of `<html>`, and its default is
+`en`.
+
+A page needs a constructor without parameters that is not `private`, because the page shell creates
+the page for each request. Each request gets a new instance, so two users never share a page
+object.
+
+<Aside type="note">
+In this release, a path is fixed. A path cannot have variables, such as `/orders/{id}`, and a
+loader cannot read query parameters.
+</Aside>
+
+## What the server does for a request
+
+For a `GET` request to the path of a page, the server writes the document in a fixed order. First
+it runs the loaders of the page and the head method. Then it writes the `<head>` with the title,
+your head tags, the stylesheet and the links to the scripts, and it **flushes** the response. The
+browser gets the head at once and starts to download the script and the stylesheet. While these
+downloads run, the server writes the body. At the end it writes the state of the page as JSON and
+the `<script>` tag.
+
+This order is the reason why the head must be known before the body: the head goes out first.
+
+The response has the type `text/html;charset=UTF-8` and the header `Cache-Control: no-cache`,
+because the page contains current data. Other HTTP methods on the path of a page get
+`405 Method Not Allowed`. When the application runs under a context path, Obsession adds it to the
+URLs of the scripts, of the stylesheet and of the server calls.
+
+## The head of the page
+
+A method with `@Head` gives the content of `<head>`. It returns a `HeadView`, made with `headOf(...)`
+and the elements of `HeadElements`: `title`, `meta`, `link` and `base`.
+
+```java
+import static ua.danyazero.obsession.api.elements.HeadElements.*;
+
+@Page(path = "/product")
+public class ProductPage implements ReactiveComponent {
+
+    @State Product product;
+
+    @Load
+    void load(ProductService products) {
+        product = products.current();
+    }
+
+    @Head
+    HeadView head() {
+        return headOf(
+                title("Shop | " + product.name()),
+                meta(it -> it.name("description").content(product.summary())),
+                link(it -> it.rel("stylesheet").href("https://fonts.googleapis.com/css2?family=Inter"))
+        );
+    }
+
+    // render() ...
+}
+```
+
+The head method runs on the server only, after the loaders, so it can use the loaded data. It runs
+one time for each request. The browser does not change the head later: a value that changes in the
+browser does not change the title.
+
+A page has at most one head method, and only a page can have one. The method has no parameters.
+A page also has at most one title: either the `title` of `@Page` or one `title(...)` in the head.
+The browser uses only the first title, so the compiler refuses a second one with
+`OBS-PAGE-TITLE-DUPLICATE`.
+
+## Reuse a part of the head
+
+When several pages need the same tags, for example the Open Graph tags, put them into a **head
+component**. It implements `HeadComponent` and returns a `HeadView`:
+
+```java
+public class OpenGraph implements HeadComponent {
+
+    String title;
+
+    public OpenGraph(String title) {
+        this.title = title;
+    }
+
+    @Override
+    public HeadView render() {
+        return headOf(meta(it -> it.property("og:title").content(title)));
+    }
+}
+```
+
+```java
+@Head
+HeadView head() {
+    return headOf(title(product.name()), new OpenGraph(product.name()));
+}
+```
+
+The head has no events and no updates, so a head component has no state, no loaders and no
+handlers. It gets all its values through its constructor.
+
+## The scripts and the stylesheet
+
+The server serves the generated files at `/_obsession/{file}`. Their names contain a hash of
+their content, so the server sends them with `Cache-Control: public, max-age=31536000, immutable`.
+A browser downloads a file one time and keeps it until a new build makes a new name. The runtime
+script is the same for all pages, so the browser downloads it only one time for the whole
+application.

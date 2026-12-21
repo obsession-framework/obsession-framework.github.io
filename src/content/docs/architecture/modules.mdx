@@ -1,0 +1,53 @@
+---
+title: Modules
+description: The parts of the Obsession repository, and how they depend on each other.
+---
+
+The repository is a Gradle build with thirteen modules. You use two of them directly: the starter
+and the processor. The others are their parts. This page is a map for readers who want to read the
+source or to contribute.
+
+The modules follow the line of the pipeline. Code that runs at build time does not depend on code
+that runs on the server, and the reverse. The only thing that crosses the line is the
+**blueprint**, the data model that describes a component.
+
+## Build time
+
+`api` is the code that you write against: the annotations, the component interfaces, the elements,
+the attributes, the styles, `ReactiveList` and `Ref`. Most of its methods have no body that works.
+They throw an exception if something calls them, because the processor reads them and never runs
+them. Large parts of the API, such as the elements, the attributes and the style properties, are
+generated from YAML files by `api-codegen`.
+
+`blueprint` is the data model: a component as a record of state, props, constructors, loaders, CSS
+rules and a view tree. It also contains the catalogue of `OBS-` errors. `blueprint-codec` writes a
+blueprint as JSON and reads it back, for components in libraries.
+
+`analyzer` turns the Java syntax tree of a component into a blueprint and reports the errors.
+`linker` joins the blueprints of a page, gives the ids and inlines the components without state.
+`plan` decides which parts of a view are static and which change. `generator` writes the Java
+renderers, the page shells, the actions classes, the JavaScript bundles and the stylesheets.
+
+`processor` is the annotation processor itself. It calls the other modules in order and writes
+their output through the `javac` file manager.
+
+## Run time
+
+`runtime-java` writes pages on the server and dispatches server calls. It has no dependency on
+Spring. `escape` holds the escaping of text, attributes and URLs, and the text of list keys. The
+Java and the JavaScript versions of these functions run against the same conformance tests, so the
+server and the browser escape a value in the same way.
+
+`runtime-js` is the browser runtime, written in TypeScript. It is built with esbuild into one file
+and packed into a JAR as a resource.
+
+`spring` is the Spring Boot starter, published as `obsession-spring-boot-starter`. It reads the
+indexes of pages and actions at startup, maps the routes, serves the bundles, and connects the Spring
+beans and Jackson to the runtime.
+
+## Why the runtime has no Spring
+
+`runtime-java` speaks to the world through three small interfaces: a response to write into, a codec
+for JSON, and a way to get a dependency by its type. The Spring module implements them with the
+servlet response, Jackson and the `BeanFactory`. This division keeps the core independent of one
+framework. An integration for another framework only needs these three implementations.

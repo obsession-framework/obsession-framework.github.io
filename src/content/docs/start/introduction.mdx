@@ -1,0 +1,137 @@
+---
+title: Introduction
+description: What Obsession is, the idea behind it, and when it is the right tool.
+---
+
+import { LinkCard, CardGrid, Aside } from '@astrojs/starlight/components';
+
+Obsession is a framework for web interfaces in plain Java. You write a page as a Java class, and
+the build turns that class into everything the web needs: HTML that the server sends, a small
+JavaScript module that makes the HTML live, and a stylesheet. You do not write templates,
+controllers or JavaScript.
+
+Here is a complete page:
+
+```java
+@Page(path = "/", title = "Counter")
+public class Counter implements ReactiveComponent {
+
+    @State int value;
+
+    @Override
+    public ReactiveView render() {
+        return div(
+                button(it -> it.onClick(() -> value--), Text.of("-")),
+                span(Text.of(value)),
+                button(it -> it.onClick(() -> value++), Text.of("+"))
+        );
+    }
+}
+```
+
+When a browser opens `/`, Spring sends finished HTML with the value `0` in the `<span>`. The
+browser shows it at once. Then a small script connects to that HTML. When you click "+", the
+browser increments `value` and changes the text of the `<span>`, and nothing else. No request goes
+to the server, and the page is not built again.
+
+## The idea: compile the interface, do not interpret it
+
+Most Java web frameworks interpret something at run time. A template engine reads a template for
+each request. A component framework such as Vaadin keeps a tree of objects on the server and sends
+changes over the network. Obsession does a different thing. It reads your code **one time, when
+`javac` compiles the project**.
+
+A web page that reacts to the user is really two programs. One runs on the server and writes HTML.
+The other runs in the browser and changes that HTML. Most stacks make you write both programs, in
+two languages, and keep them in agreement by hand. Obsession makes both from one Java class.
+
+The Obsession annotation processor does not run `render()`. It reads it, in the same way a compiler
+reads a function. From the tree of the method it knows which elements exist, which values each
+text and attribute depends on, and what each handler changes. From this one source it writes Java
+code that prints the HTML on the server, and JavaScript code that updates that HTML in the browser.
+Because both come from one source, they always agree: the server and the browser show the same
+text for the same state.
+
+All the work that does not depend on the data of a request happens at build time. The static parts
+of the HTML become prepared constants, and the server only writes the dynamic values between them.
+There is no template to read and no reflection, so the render is fast and allocates little memory.
+The page [Benchmarks](/guides/benchmarks/) gives the numbers.
+
+In the browser, the page is not built again. The runtime finds the elements that can change,
+through small markers that the server wrote, and connects them to the state. This step is called
+**hydration**. Each `@State` field becomes a signal, and each dynamic part of the view reads some
+signals. When a field changes, only the elements that read it change. There is no virtual DOM and
+no comparison of trees.
+
+This decision has a price, and you must know it from the start. The processor must understand
+your code, so a component can contain only a part of Java. You cannot call any method in
+`render()`, because the browser cannot run a Java method. When you write something that cannot
+work in the browser, the build fails, and the error tells you what to write instead:
+
+```text
+Counter.java:14: error: OBS-VALUE-WRITE-OUTSIDE-HANDLER: 'value++' changes a value,
+so it can only be in an event handler. render() is compiled into the page and runs
+again whenever a value changes, so the change would repeat. ...
+```
+
+The result is a different kind of safety. A mistake that a JavaScript framework shows as a blank
+page in production is a compiler error here. The page [Java you can write](/reference/java-subset/)
+describes the full set of rules.
+
+## Server and browser in one class
+
+An interactive page often needs data from the server. In Obsession, you do not write an endpoint
+for this. A method with `@Load` fills the state on the server before the first render, and its
+parameters are Spring beans. An event handler can also take a Spring bean as a parameter. The
+processor then divides the handler: the part that uses the bean runs on the server, and the rest
+runs in the browser. You see one method. The framework makes the request, and it sends only the
+values that the server part reads. You do not design an API for the page, because the compiler
+derives it from the handler.
+
+The styles live in the same class. You write CSS as typed Java calls, so a misspelled property is a
+compiler error, and the styles of one component do not change the look of another.
+
+## What it costs
+
+Each of these decisions has a price, and you must know it before you choose the framework.
+
+The first price is the subset of Java, described above. When you need a computation that the
+subset does not have, such as a stream or a date format, do it in a loader or in a server handler,
+and keep the result in state.
+
+The second price is the state in the page. The browser starts from the state that the server wrote,
+so all `@State` fields and props go into the page as JSON. They are visible to the user, and the
+page is larger than the same page from a template engine. For a list of 3,000 rows, the state is
+about one third of the HTML.
+
+The third price applies to libraries. The processor needs a description of every component that a
+page uses. A module that ships components must build them with an option that writes these
+descriptions, called blueprints.
+
+## When to use Obsession
+
+Obsession is a good tool when your team writes Java and Spring Boot and wants interactive pages
+without a second project in JavaScript. Typical examples are admin panels, internal tools,
+dashboards, forms and content pages with some interaction. The first response is complete HTML,
+so the pages are fast to show and easy for search engines to read.
+
+Obsession is not a good tool for a large client-side application that must work offline, or for a
+page that depends on npm packages in the browser. The browser runs only the code that the
+processor generated from your Java.
+
+To use Obsession, you need Java 21 or later and a Spring Boot 4.2 application with Spring MVC.
+Spring WebFlux is not supported.
+
+<Aside type="caution" title="Pre-1.0 software">
+Obsession is before version 1.0, and its API can change between releases. This documentation
+describes **v0.3.3**.
+</Aside>
+
+## Where to go next
+
+<CardGrid>
+	<LinkCard title="Installation" description="Add the two dependencies to a Spring Boot project." href="/start/installation/" />
+	<LinkCard title="Your first page" description="Make a counter and see what the build makes from it." href="/start/first-page/" />
+	<LinkCard title="Build a todo app" description="A ten-step tutorial through the main features." href="/guides/todo/" />
+	<LinkCard title="The build pipeline" description="What the processor does with your components, stage by stage." href="/architecture/build/" />
+</CardGrid>

@@ -1,0 +1,95 @@
+---
+title: Two-way binding with @Bound
+description: Let a child component read and write a field of its parent.
+---
+
+A text field, a toggle or a date picker edits a value that belongs to someone else. With a callback,
+such a component needs two props for one value: the value and a function that changes it. `@Bound`
+makes this one prop. The child gets the place of a field of the parent, and when the child writes
+its field, the parent's field changes.
+
+```java
+public class TextField implements ReactiveComponent {
+
+    @Bound String value;
+
+    public TextField(String value) {
+        this.value = value;
+    }
+
+    @Override
+    public ReactiveView render() {
+        return div(
+                input(it -> it.value(value).onKeyUp(e -> value = e.target.value)),
+                button(it -> it.onClick(() -> value = ""), Text.of("Clear"))
+        );
+    }
+}
+```
+
+```java
+@Page(path = "/profile")
+public class Profile implements ReactiveComponent {
+
+    @State String name = "";
+
+    @Override
+    public ReactiveView render() {
+        return div(
+                new TextField(name),
+                p(Text.of("Hello, " + name))
+        );
+    }
+}
+```
+
+When the user types, `TextField` assigns `value`, and the greeting of `Profile` changes. When the
+user clicks "Clear", the field of the parent becomes empty, and the input too. There is one value
+and one owner, and both components see the same value at all times.
+
+## How it differs from a prop and from state
+
+A plain prop is a value that the child can only read. A `@State` field that the constructor sets is
+a copy: the child changes it, but the parent does not see the change. A `@Bound` field is neither.
+It is the field of the parent itself. Reading it reads the parent's field, and writing it writes the
+parent's field.
+
+For this reason the parent must pass a **place**, not a value. The argument of a `@Bound` parameter
+can be one of these:
+
+- a `@State` field of the parent, written as `name` or `this.name`,
+- a `@Bound` field of the parent, so that a chain of components can pass the place down,
+- a component of the item of a row, written as `task.get().title()`.
+
+In the last case a write from the child changes that one component of the item in the list, in the
+same way as `task.set(Task::title, ...)`. An expression such as `name + "!"` or a constant is not a
+place, and the compiler refuses it with `OBS-VIEW-BOUND-ARGUMENT-UNSUPPORTED`.
+
+The types of the field of the parent and of the `@Bound` field must be the same. `javac` accepts,
+for example, an `int` argument for a `long` parameter. But then the child could write a value that
+the parent's field cannot keep, so the compiler reports `OBS-VIEW-BOUND-TYPE-MISMATCH`.
+
+## How to declare a @Bound field
+
+A `@Bound` field points to a field of the parent, so it cannot have a value of its own. Each
+constructor must set it one time from a parameter, as `this.value = value`. The field cannot have
+an initializer, and it cannot be `static`, `final` or `@State`. When one of these rules is broken,
+the error is `OBS-COMPONENT-BOUND-DECLARATION`.
+
+A static component has no handlers, so it cannot write a `@Bound` field. Remove `@Bound` when the
+component only reads the value.
+
+A `ReactiveList` cannot be `@Bound`. A list has its own operations, such as `add(...)` and the
+actions of a `Ref`, and a child cannot use them on the list of its parent. Give the child a
+callback that changes the list in the parent.
+
+## Server handlers can write a @Bound field
+
+A server handler of the child can assign a `@Bound` field, in the same way as a `@State` field. The
+browser writes the value that the server gives into the field of the parent:
+
+```java
+void suggest(NameService names) {
+    value = names.suggest(value);
+}
+```

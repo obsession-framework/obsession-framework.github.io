@@ -1,0 +1,292 @@
+/* Obsession theme for the Starlight docs. Same world as the home page: dark only, ink only,
+   one lime accent (links, focus, the current item), square corners, Geist 800 headings, JetBrains Mono for code, few lines and no boxes. */
+:root,
+:root[data-theme='dark'],
+[data-theme='dark'] ::backdrop {
+	--o-bg: #0b0b0d;
+	--o-ink: #f3f3f5;
+	--o-ink-2: #c2c2c9;
+	--o-muted: #94949d;
+	--o-line: #222227;
+	--o-line-strong: #3a3a41;
+	--o-soft: #141417;
+	--o-code: #1a1a1f;
+	--o-selection: #c6ec8f;
+	--o-accent: #c6ec8f;
+
+	--sl-font: 'Geist', system-ui, sans-serif;
+	--sl-font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+	--sl-color-accent-low: #1f2716;
+	--sl-color-accent: #c6ec8f;
+	--sl-color-accent-high: #c6ec8f;
+	--sl-color-white: #f3f3f5;
+	--sl-color-gray-1: #e4e4e8;
+	--sl-color-gray-2: #c2c2c9;
+	--sl-color-gray-3: #94949d;
+	--sl-color-gray-4: #6a6a73;
+	--sl-color-gray-5: #2a2a30;
+	--sl-color-gray-6: #141417;
+	--sl-color-gray-7: #0f0f12;
+	--sl-color-black: #0b0b0d;
+
+	--sl-color-bg: #0b0b0d;
+	--sl-color-bg-nav: rgb(11 11 13 / 0.85);
+	--sl-color-bg-sidebar: #0b0b0d;
+	--sl-color-bg-inline-code: #1a1a1f;
+	--sl-color-hairline: #222227;
+	--sl-color-hairline-light: #222227;
+	--sl-color-hairline-shade: #222227;
+	--sl-color-text-accent: #c6ec8f;
+	--sl-color-text-invert: #0b0b0d;
+
+	--sl-nav-height: 4rem;
+	--sl-content-width: 46rem;
+	--sl-sidebar-width: 17rem;
+	--sl-text-h1: clamp(2.5rem, 4.4vw, 3.25rem);
+	--sl-text-h2: 1.75rem;
+	--sl-text-h3: 1.25rem;
+	--sl-line-height-headings: 1.1;
+	--sl-line-height: 1.75;
+	color-scheme: dark;
+}
+
+::selection {
+	background: var(--o-selection);
+	color: #0b0b0d;
+}
+
+:focus-visible {
+	outline: 2px solid var(--o-accent);
+	outline-offset: 3px;
+}
+
+/* Frame: one hairline under the header, nothing else boxing the page in. */
+header.header {
+	backdrop-filter: saturate(1.4) blur(10px);
+}
+
+.sidebar-pane {
+	border-inline-end: 0 !important;
+}
+
+.right-sidebar {
+	border-inline-start: 0 !important;
+}
+
+.content-panel + .content-panel {
+	border-top: 0 !important;
+}
+
+.site-title {
+	color: var(--o-ink);
+	font-size: 20px;
+	font-weight: 800;
+	letter-spacing: -0.04em;
+}
+
+/* Search: a quiet hairline field, square. */
+button[data-open-modal] {
+	border: 1px solid var(--o-line-strong) !important;
+	border-radius: 0 !important;
+	background: var(--o-bg) !important;
+	color: var(--o-muted) !important;
+}
+
+@media (min-width: 50rem) {
+	button[data-open-modal] {
+		width: 15rem !important;
+		max-width: none !important;
+	}
+}
+
+button[data-open-modal]:hover {
+	border-color: var(--o-accent) !important;
+	color: var(--o-ink) !important;
+}
+
+site-search dialog {
+	border-radius: 0 !important;
+}
+
+/* Sidebar: the same rail as the feature list on the home page. */
+.sidebar-content {
+	padding-top: 2rem;
+}
+
+.sidebar-content .group-label .large {
+	color: var(--o-muted);
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.sidebar-content a {
+	border-radius: 0 !important;
+	color: var(--o-ink-2);
+	font-size: 15px;
+}
+
+.sidebar-content a:hover {
+	color: var(--o-ink);
+}
+
+.sidebar-content a[aria-current='page'],
+.sidebar-content a[aria-current='page']:hover,
+.sidebar-content a[aria-current='page']:focus {
+	background: none !important;
+	color: var(--o-ink) !important;
+	font-weight: 650;
+}
+
+.sidebar-content ul ul li:has(> a[aria-current='page']) {
+	border-inline-start: 2px solid var(--o-accent);
+	padding-inline-start: calc(var(--sl-sidebar-item-padding-inline) - 1px);
+}
+
+/* On this page: the same rail, smaller. */
+starlight-toc h2,
+mobile-starlight-toc .toggle {
+	color: var(--o-muted);
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.right-sidebar-panel {
+	padding-top: 2rem !important;
+}
+
+starlight-toc nav > ul {
+	border-inline-start: 1px solid var(--o-line);
+}
+
+starlight-toc a {
+	margin-inline-start: -1px;
+	border-inline-start: 2px solid transparent;
+	color: var(--o-muted) !important;
+	font-size: 14px !important;
+	line-height: 1.4;
+}
+
+starlight-toc a:hover {
+	color: var(--o-ink) !important;
+}
+
+starlight-toc a[aria-current='true'] {
+	border-inline-start-color: var(--o-accent);
+	color: var(--o-ink) !important;
+	font-weight: 650;
+}
+
+/* Text */
+.content-panel {
+	padding-top: 2.5rem;
+}
+
+h1#_top {
+	color: var(--o-ink);
+	font-weight: 800;
+	letter-spacing: -0.04em;
+}
+
+.sl-markdown-content {
+	color: var(--o-ink-2);
+	font-size: 16.5px;
+}
+
+.sl-markdown-content :is(h2, h3, h4) {
+	color: var(--o-ink);
+	font-weight: 800;
+	letter-spacing: -0.03em;
+	text-wrap: balance;
+}
+
+.sl-markdown-content h2 {
+	margin-top: 3.5rem;
+}
+
+.sl-markdown-content h3 {
+	margin-top: 2.25rem;
+	font-weight: 750;
+}
+
+.sl-markdown-content strong {
+	color: var(--o-ink);
+}
+
+.sl-markdown-content a {
+	color: var(--o-ink);
+	text-decoration-thickness: 1.5px;
+	text-underline-offset: 4px;
+}
+
+.sl-markdown-content .sl-anchor-link {
+	opacity: 0;
+	transition: opacity 0.2s;
+}
+
+.sl-markdown-content .sl-heading-wrapper:hover .sl-anchor-link,
+.sl-markdown-content .sl-anchor-link:focus-visible {
+	opacity: 1;
+}
+
+/* Inline code: a soft tint, no frame. */
+.sl-markdown-content code:not(pre code) {
+	padding: 0.1em 0.35em;
+	border: 0;
+	border-radius: 0;
+	background: var(--o-code);
+	color: var(--o-ink);
+	font-size: 0.86em;
+	font-variant-ligatures: none;
+}
+
+/* Asides: the soft panel, no side bar. */
+.starlight-aside {
+	border: 0 !important;
+	border-radius: 0 !important;
+	background: var(--o-soft) !important;
+	color: var(--o-ink-2);
+}
+
+.starlight-aside__title {
+	color: var(--o-accent) !important;
+}
+
+/* Tables */
+.sl-markdown-content :is(th, td) {
+	border-radius: 0;
+}
+
+/* Pagination: a ruled pair of links, like the example repos on the home page. */
+.pagination-links {
+	margin-top: 4rem;
+}
+
+.pagination-links a {
+	border: 0 !important;
+	border-top: 2px solid var(--o-accent) !important;
+	border-radius: 0 !important;
+	box-shadow: none !important;
+	padding: 1.25rem 0 0 !important;
+	color: var(--o-muted);
+	font-size: 14px;
+}
+
+.pagination-links .link-title {
+	color: var(--o-ink);
+	font-size: 20px;
+	font-weight: 750;
+	letter-spacing: -0.02em;
+}
+
+.pagination-links a:hover .link-title {
+	text-decoration: underline;
+	text-decoration-thickness: 2px;
+	text-underline-offset: 5px;
+}
+
+/* Code shows what you type: no ligatures (-> stays two characters), as on the home page. */
+.expressive-code :is(pre, code) {
+	font-variant-ligatures: none;
+	font-feature-settings: 'liga' 0, 'calt' 0;
+}

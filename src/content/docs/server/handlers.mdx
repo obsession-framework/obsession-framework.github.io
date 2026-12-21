@@ -1,0 +1,222 @@
+---
+title: Server handlers
+description: Call Spring beans from an event handler, show the status of the call, and handle errors.
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+A handler runs in the browser. But sometimes a click must reach the server: save a record, send an
+email, check a value in the database. In most frameworks you then write an endpoint, a client call
+and the code that connects them. In Obsession you write one method:
+
+```java
+void add(TaskService service) {
+    var text = title;
+    title = "";
+    try {
+        tasks.add(service.add(text));
+    } catch (Exception failure) {
+        title = text;
+    }
+}
+
+@Override
+public ReactiveView render() {
+    return div(
+            input(it -> it.value(title).onKeyUp(e -> title = e.target.value)),
+            button(it -> it.onClick(this::add), Text.of("Add"))
+    );
+}
+```
+
+The parameter `service` is a Spring bean, as in a [loader](/server/loaders/). Because the handler
+takes a bean, it is a **server handler**, and the processor divides it into two parts.
+
+## How the processor divides a handler
+
+The rule is short: **the code that uses a bean runs on the server, and all other code runs in the
+browser.** More exactly, the processor finds the largest expression that uses a bean and is not an
+operation of the browser. In the example, this expression is `service.add(text)`. The call
+`tasks.add(...)` around it changes a list in the browser, so it stays in the browser.
+
+When the user clicks "Add", these things happen:
+
+<Steps>
+
+1. The browser runs `var text = title;` and `title = "";`. The input becomes empty at once, without
+   a wait for the server.
+
+2. The browser sends a request with the value of `text`. It sends only the values that the server
+   part reads, not the whole state.
+
+3. The server gets the bean `TaskService` from Spring, calls `service.add(text)` and sends back the
+   new task as JSON.
+
+4. The browser gives the task to `tasks.add(...)`, and the new row appears.
+
+5. If the server call throws an exception, the browser throws it again at the same place. The
+   `catch` clause runs in the browser and puts the text back into the input.
+
+</Steps>
+
+You read the method from top to bottom, and it does what it says. The network is in the middle of
+it, but you do not see it. This is the purpose of the design.
+
+<Aside type="caution" title="The browser can send any value">
+The value of `text` comes from the browser, and a user can change the request. Check every value
+on the server, in the service, as you check the body of any HTTP request.
+</Aside>
+
+## What the server part can do
+
+The server runs a copy of the expression in a static method of a generated class. It does not have
+the component. This one fact explains all the rules of the server part.
+
+The server part can read `@State` fields, props that are values, local variables of the handler and
+constants. The browser sends their values with the request. It cannot read a field without
+`@State`, because the browser has no value to send. It cannot read the event, because the event
+stays in the browser. Read the value that you need from the event into a local variable first, and
+use the variable. It cannot call a callback of the parent, because a callback is a function in the
+browser; call the callback with the value that the server gives, as in
+`onCreate.accept(service.create(title))`.
+
+A statement that runs on the server can write a `@State` field or a local variable, but only as the
+whole statement:
+
+```java
+total = service.count();        // correct: the browser writes the value that the server gives
+total += service.count();       // correct
+```
+
+It cannot change a list or a row, because the server changes only a copy. Change the list in the
+browser with the value from the server: `tasks.add(service.create(title))`.
+
+Because the server part has no component, it cannot use `this` or call a method of the component.
+Make such a method `static`, or call it in the browser. It also cannot use a `private` member of the
+component, a type parameter, or a local class, because the generated class cannot see them.
+
+A handler can take up to three beans. In the next example both statements use a bean, so both run
+on the server:
+
+```java
+void checkout(CartService carts, PaymentService payments) {
+    var order = carts.order(cartId);
+    receipt = payments.pay(order);
+}
+```
+
+When several statements in a row run on the server, and the browser does not need a result between
+them, the browser sends them in **one** request. Thus a handler with three server statements does
+not always cost three round trips.
+
+## Calls run one after another
+
+The server handlers of one component form a queue. When the user clicks twice, the second call
+starts only after the first call ends. Thus two calls of the same handler cannot change the state in
+a mixed order, and the result is the same as if the clicks came slowly.
+
+## Show the status of a call
+
+A request takes some time, and it can fail. The page must show this, and usually you need two more
+fields for it: "pending" and "error". In Obsession you do not write these fields. The browser
+already keeps a status for each server handler, and you read it with the static methods of
+`HandlerStatus`:
+
+```java
+import static ua.danyazero.obsession.api.action.HandlerStatus.*;
+
+@Override
+public ReactiveView render() {
+    return div(
+            input(it -> it.value(title).onKeyUp(e -> title = e.target.value)),
+            button(it -> it
+                    .disabled(isPending(this::add))
+                    .onClick(this::add), Text.of("Add")),
+            isFailed(this::add) ? p(Text.of(errorOf(this::add))) : null
+    );
+}
+```
+
+`isPending(this::add)` is `true` while a call runs, so the button is disabled. `isFailed(this::add)`
+is `true` when the last call failed, and `errorOf(this::add)` gives the message of the exception.
+When a new call starts, the error goes away. A `catch` clause does not hide the error from the
+status: the handler can put the text back and the page can still show why.
+
+The other status functions are `failedWith(this::add, LimitException.class)`, which is `true` when
+the last call failed with that type of exception, `detailsOf(this::add, Type.class)`, described
+below, and `clearError(this::add)`, which you can call in a handler to hide the error.
+
+The status belongs to a named method. For this reason a status function takes a method reference,
+`this::name`, and the method must be a handler with a server part. A lambda has no name, so the
+browser keeps no status for it. When you need the status of a lambda, move the lambda into a
+method.
+
+## Errors with details
+
+The message of an exception is text. When the page needs structured data about an error, for
+example the name of the field that is wrong, let the exception implement `ErrorDetails<D>`:
+
+```java
+public class TitleTaken extends RuntimeException implements ErrorDetails<String> {
+
+    private final String title;
+
+    public TitleTaken(String title) {
+        super("The title is taken");
+        this.title = title;
+    }
+
+    @Override
+    public String details() {
+        return title;
+    }
+}
+```
+
+The server sends the value of `details()` as JSON with the error. In the view, read it with
+`detailsOf(this::add, TitleTaken.class)`. In a handler, read it in a `catch` clause:
+
+```java
+try {
+    tasks.add(service.add(text));
+} catch (TitleTaken taken) {
+    suggestion = taken.details() + " (2)";
+}
+```
+
+In a `catch` clause of a handler, the exception parameter permits only `getMessage()` and
+`details()`. A `catch` matches by the type of the exception on the server, including its
+superclasses, so `catch (RuntimeException e)` also catches `TitleTaken`.
+
+The server writes an exception that implements `ErrorDetails` to the log at the level `INFO`,
+because it is an expected answer. It writes other exceptions at the level `ERROR` with a stack
+trace and an incident id.
+
+## When the network fails
+
+When the browser cannot reach the server, or the server answers with an error status, the call
+fails with a `TransportException`. You can catch it as any other exception:
+
+```java
+} catch (TransportException lost) {
+    offline = true;
+}
+```
+
+## Security
+
+The browser sends a server call as a `POST` request with a JSON body to
+`/_obsession/actions/{component}`. The server refuses a request that comes from another site: it
+checks the header `Sec-Fetch-Site`, or the `Origin` header when the browser does not send
+`Sec-Fetch-Site`. It also refuses a request whose type is not `application/json`. Thus another site
+cannot make the browser of your user call your handlers.
+
+Server calls are normal Spring MVC requests, so Spring Security protects them as any other path.
+The request does not carry a CSRF token. If your application uses the CSRF protection of Spring
+Security, exclude the action path from it. The origin check above does the same work for this
+path.
+
+<Aside type="note">
+The page [Server calls](/architecture/server-calls/) describes the request and the response in
+more detail.
+</Aside>

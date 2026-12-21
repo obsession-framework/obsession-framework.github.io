@@ -1,0 +1,231 @@
+---
+title: Compiler errors
+description: Every OBS error that the processor can report, what causes it, and how to correct it.
+tableOfContents:
+  maxHeadingLevel: 2
+---
+
+When the processor cannot translate your code, it stops the build with an error that starts with
+`OBS-`. `javac` shows it like any other compiler error, at the line of the problem:
+
+```text
+src/main/java/com/example/Counter.java:18: error: OBS-VIEW-SHAPE: render() may contain local
+variable declarations and one return of a view at the end. It is compiled to HTML and JavaScript
+rather than executed, so other statements cannot be part of it. Found EXPRESSION_STATEMENT.
+        count++;
+        ^
+```
+
+Each message has three parts: what is wrong, why the framework cannot accept it, and what to write
+instead. Usually the message is enough. This page collects all messages in one place, so that you
+can search for a code, and so that you can read the rules before you meet them.
+
+The first word after `OBS-` tells you the stage that found the problem. `VALUE`, `STMT`, `VIEW`,
+`COMPONENT` and `STYLE` errors come from the analysis of one component. `LINK` errors come from
+the join of all components of a page. `PAGE` and `HEAD` errors are about pages and the document
+head.
+
+## Values
+
+A value is anything that the view, a style or a handler reads. The processor must express each
+value in Java and in JavaScript, so it accepts only the forms in
+[Java you can write](/reference/java-subset/#values).
+
+| Code | Cause | Correction |
+| --- | --- | --- |
+| `OBS-VALUE-UNSUPPORTED` | A method call or another expression that the browser cannot run. | Compute the value in a loader or a server handler, and keep it in state. |
+| `OBS-VALUE-NEW-UNSUPPORTED` | `new` of a class that is not a record, or not with the canonical constructor. | Use a record and its constructor with all components. |
+| `OBS-VALUE-OPERATOR-UNSUPPORTED` | A bitwise or shift operator, or `%`. | Write the expression without it. |
+| `OBS-VALUE-LITERAL-UNSUPPORTED` | A `char` or another literal type. | Use a `String`, a number, a `boolean` or `null`. |
+| `OBS-VALUE-STATIC-FIELD-NOT-CONSTANT` | A `static` field without a compile-time value. | Make it `static final` with a constant, or make it state. |
+| `OBS-VALUE-PROP-ASSIGNED` | An assignment to a prop. | Use `@Bound`, a callback, or a `@State` field seeded from the constructor. |
+| `OBS-VALUE-WRITE-OUTSIDE-HANDLER` | An assignment in `render()` or in another value. | Change state only in an event handler. |
+| `OBS-VALUE-HELPER-CALL-OUTSIDE-HANDLER` | A call of a method of the component in the view. | Call methods only in handlers. |
+| `OBS-VALUE-CALLBACK-CALL-OUTSIDE-HANDLER` | A call of a callback in the view. | Call it in a handler. |
+| `OBS-VALUE-LOADER-CALLED` | A call of a `@Load` method. | Move the shared code into a method without `@Load`. |
+
+### Refs and lists
+
+| Code | Cause | Correction |
+| --- | --- | --- |
+| `OBS-VALUE-REF-BARE` | A `Ref` used as a value. | Read it with `get()`, `index()`, `isFirst()` or `isLast()`. |
+| `OBS-VALUE-REF-SOURCE-UNSUPPORTED` | A `Ref` that does not come from `each(...)` or a field. | Use the parameter of the row or the field that the constructor sets. |
+| `OBS-VALUE-REF-ACTION-OUTSIDE-HANDLER` | `set`, `update`, `remove` or `edit` outside a handler. | Call it in a handler. |
+| `OBS-VALUE-REF-ACTION-STATIC` | A `Ref` action in a static component. | Make the component a `ReactiveComponent`. |
+| `OBS-VALUE-REF-FIELD-UNSUPPORTED` | The field of `set(...)` is not a record component. | Write `Task::done` or `t -> t.done()`. |
+| `OBS-VALUE-REF-FIELD-TYPE-MISMATCH` | The value of `set(...)` has another type than the field. | Give a value of the type of the field. |
+| `OBS-VALUE-REF-EDIT-UNSUPPORTED` | An `edit()` that is not one chain, or `save()` without `with(...)`. | Write `task.edit().with(...).save()` as one expression. |
+| `OBS-VALUE-LIST-PREDICATE-UNSUPPORTED` | The condition of `where(...)` is not a lambda with one expression. | Write `t -> condition`. |
+| `OBS-VALUE-LIST-SORT-UNSUPPORTED` | `sortedBy(...)` does not name a record component. | Write `Task::title`. |
+| `OBS-VALUE-LIST-SORT-TYPE` | The sort field has a type that sorts differently in JavaScript. | Sort by a `String`, a primitive, a wrapper, a local date or time, or an `Instant`. |
+| `OBS-VALUE-LIST-ACTION-OUTSIDE-HANDLER` | `add(...)` outside a handler. | Call it in a handler. |
+| `OBS-VALUE-LIST-ACTION-STATIC` | A list action in a static component. | Make the component a `ReactiveComponent`. |
+| `OBS-VALUE-LIST-ACTION-SOURCE-UNSUPPORTED` | An action on a filtered or sorted view of a list. | Call the action on the list field itself. |
+| `OBS-VALUE-LIST-ACTION-NOT-STATE` | An action on a list that is not a `@State` field of this component. | Change the list in its owner, through a callback. |
+| `OBS-VALUE-LIST-WITHOUT-OWNER` | A list that no `@State` field keeps, for example `ReactiveList.of(...)` in the view. | Keep the list in a `@State` field. |
+
+### Status functions
+
+| Code | Cause | Correction |
+| --- | --- | --- |
+| `OBS-VALUE-STATUS-NOT-A-METHOD` | A status function gets a lambda or a method of another class. | Move the handler into a method and pass `this::name`. |
+| `OBS-VALUE-STATUS-NOT-A-HANDLER` | The method is not given to any element or component as a handler. | Use the method as a handler, for example `onClick(this::name)`. |
+| `OBS-VALUE-STATUS-WITHOUT-RUN` | The handler has no server part, so its status never changes. | Remove the status function, or use a bean in the handler. |
+| `OBS-VALUE-STATUS-TYPE-NOT-LITERAL` | `failedWith` or `detailsOf` gets a type that is not a class literal. | Write `TitleTaken.class`. |
+
+## Statements in handlers
+
+A handler is translated statement by statement. These errors name a statement that has no
+translation, or a method that a handler cannot inline.
+
+| Code | Cause | Correction |
+| --- | --- | --- |
+| `OBS-STMT-UNSUPPORTED` | A loop, a `switch`, a `throw` or another statement. | Use the statements on the page [Java you can write](/reference/java-subset/#statements-in-a-handler). |
+| `OBS-STMT-LOCAL-FIELD-NAME` | A local variable with the name of a field. | Rename the variable. |
+| `OBS-STMT-CATCH-PARAMETER-USE` | The `catch` parameter is used for something other than `getMessage()` or `details()`. | Read only these two methods. |
+| `OBS-STMT-HELPER-RECURSION` | Methods call each other in a cycle. | Remove the cycle. |
+| `OBS-STMT-HANDLER-EVENT-OF-ANOTHER-ELEMENT` | The handler takes the event type of another element. | Take the event of this element, or no event. |
+| `OBS-STMT-HANDLER-REFERENCE-FOREIGN` | A method reference to another object. | Reference a method of this component, `this::name`. |
+| `OBS-STMT-HANDLER-METHOD-INHERITED` | The method is declared in a superclass. | Move it into the component. |
+| `OBS-STMT-HANDLER-METHOD-NOT-VOID` | The method returns a value. | Make it `void` and write the result into state. |
+| `OBS-STMT-HANDLER-METHOD-OVERLOADED` | Several methods have the name. | Give each one its own name. |
+| `OBS-STMT-HANDLER-METHOD-IS-LOADER` | The method is a loader. | Use a method without `@Load`. |
+
+### The server part of a handler
+
+These errors come from the division of a server handler. The server part runs as a static method in
+a generated class, without the component and without the browser. The page
+[Server handlers](/server/handlers/#what-the-server-part-can-do) explains each limit.
+
+| Code | Cause | Correction |
+| --- | --- | --- |
+| `OBS-STMT-HANDLER-SERVER-UNSUPPORTED` | A bean is used where no expression can run on the server. | Use the bean in an expression such as `service.save(draft)`. |
+| `OBS-STMT-RUN-WRITE-TARGET` | The server part writes something other than a `@State` field or a local. | Write a `@State` field or a local variable. |
+| `OBS-STMT-RUN-OUTER-ASSIGNMENT` | The server part assigns inside an expression. | Make the assignment the whole statement. |
+| `OBS-STMT-RUN-EVENT` | The server part reads the event. | Read the value into a local variable first. |
+| `OBS-STMT-RUN-CALLBACK` | The server part calls a callback. | Call the callback in the browser with the result. |
+| `OBS-STMT-RUN-FIELD` | The server part reads a field without `@State`. | Make it `@State` or a constant. |
+| `OBS-STMT-RUN-BROWSER-CHANGE` | The server part changes a list or a row. | Change the list in the browser with the result. |
+| `OBS-STMT-RUN-THIS` | The server part uses `this`. | Use the fields by their names. |
+| `OBS-STMT-RUN-INSTANCE-METHOD` | The server part calls a method of the component. | Make the method `static`, or call it in the browser. |
+| `OBS-STMT-RUN-HIDDEN-MEMBER` | The server part uses a `private` member. | Make it package-private or public. |
+| `OBS-STMT-RUN-TYPE-PARAMETER` | The server part uses a type parameter. | Use a concrete type. |
+| `OBS-STMT-RUN-LOCAL-CLASS` | The server part uses a local or anonymous class. | Declare the class as a member or a top-level class. |
+
+## Views
+
+These errors are about the shape of `render()`, about elements, and about components in the view.
+
+| Code | Cause | Correction |
+| --- | --- | --- |
+| `OBS-VIEW-SHAPE` | `render()` contains a statement other than local declarations and one `return`. | Move the statement into a handler or a loader. |
+| `OBS-VIEW-LOCAL-NO-INITIALIZER` | A local variable without a value. | Give it a value in the declaration. |
+| `OBS-VIEW-LOCAL-FIELD-NAME` | A local variable with the name of a field. | Rename the variable. |
+| `OBS-VIEW-LOCAL-TYPE` | A local variable keeps a handler, a view or another non-value. | Keep only values in locals. Put a handler in a method. |
+| `OBS-VIEW-CHILD-UNSUPPORTED` | A child that is not an element, a component, a text, a list or content. | Write the child inline. |
+| `OBS-VIEW-ELEMENT-FACTORY-UNSUPPORTED` | An element that is not in `ReactiveElements` or `StaticElements`. | Use one of the [listed elements](/reference/elements/). |
+| `OBS-VIEW-ATTRIBUTE-UNSUPPORTED` | A call in an attribute lambda that is not an attribute. | Use only attribute methods. |
+| `OBS-VIEW-ATTRIBUTES-NOT-A-CHAIN` | An attribute lambda with statements. | Write one chain, `it -> it.a(...).b(...)`. |
+| `OBS-VIEW-STYLE-EMPTY` | `style()` without arguments. | Give one or more styles. |
+| `OBS-VIEW-COMPONENT-UNSUPPORTED` | A component created with a class body, varargs, or a class that is not a component. | Write `new Name(arguments)`. |
+
+### Lists in the view
+
+| Code | Cause | Correction |
+| --- | --- | --- |
+| `OBS-VIEW-EACH-UNSUPPORTED` | `each(...)` or `empty(...)` in a form that the compiler cannot read. | Write `list.each(key, row)` in place, with `.empty(view)` directly after it. |
+| `OBS-VIEW-EACH-FACTORY-UNSUPPORTED` | The row factory is not a lambda with one expression or `Row::new`. | Write `task -> view` or `TaskRow::new`. |
+| `OBS-VIEW-EACH-ROOT-UNSUPPORTED` | A row has more than one root. | Wrap the row in one element. |
+| `OBS-VIEW-EACH-KEY-UNSUPPORTED` | The key is not a record component. | Write `Task::id`, or use `each(row)` without a key. |
+| `OBS-VIEW-EACH-KEY-TYPE` | The key is not a `String` or a primitive. | Use a field of the record as the key. |
+
+### Content and components from libraries
+
+| Code | Cause | Correction |
+| --- | --- | --- |
+| `OBS-VIEW-SLOT-REPEATED` | A component shows its content more than one time. | Show it one time. |
+| `OBS-VIEW-SLOT-UNUSED` | A content parameter that `render()` does not show. | Show it, or remove the parameter. |
+| `OBS-VIEW-SLOT-FORWARDED` | A component passes its content directly to another component. | Put the content inside an element of this component. |
+| `OBS-VIEW-SLOT-IN-LIST` | A component shows its content inside a row of a list. | Show it outside the list. |
+| `OBS-VIEW-COMPONENT-BLUEPRINT-MISSING` | A component from another module has no blueprint. | Build that module with `-Aobsession.emit=true`. |
+| `OBS-VIEW-COMPONENT-BLUEPRINT-BROKEN` | The blueprint of a component cannot be read. | Build both modules with the same version of the processor. |
+
+### @Bound arguments
+
+| Code | Cause | Correction |
+| --- | --- | --- |
+| `OBS-VIEW-BOUND-ARGUMENT-UNSUPPORTED` | The argument of a `@Bound` parameter is not a place. | Pass a `@State` or `@Bound` field, or `row.get().field()`. |
+| `OBS-VIEW-BOUND-TYPE-MISMATCH` | The field and the `@Bound` field have different types. | Use the same type. |
+
+## Components
+
+These errors are about the declaration of a component: its fields, its constructors and its loaders.
+Most of them exist because the generated code reads your fields and calls your methods directly,
+without reflection, and because the browser creates components without Java.
+
+| Code | Cause | Correction |
+| --- | --- | --- |
+| `OBS-COMPONENT-FIELD-PRIVATE` | A `@State` field or a prop is `private`. | Remove `private`. |
+| `OBS-COMPONENT-NAME-WITH-DOLLAR` | A name contains `$`. | Rename it. `$` is reserved for generated code. |
+| `OBS-COMPONENT-STATE-INIT-READS-FIELD` | The initializer of a `@State` field reads another field. | Use a constant, or take the value from the constructor. |
+| `OBS-COMPONENT-CONSTRUCTOR-BODY` | A constructor does more than `this.field = parameter`. | Compute the value in the parent and pass it. |
+| `OBS-COMPONENT-LOADER-NOT-VOID` | A loader returns a value. | Make it `void` and assign fields. |
+| `OBS-COMPONENT-LOADER-STATIC` | A loader is `static`. | Remove `static`. |
+| `OBS-COMPONENT-LOADER-PRIVATE` | A loader is `private`. | Remove `private`. |
+| `OBS-COMPONENT-LOADER-OVERLOADED` | Several loaders have the name. | Give each one its own name. |
+| `OBS-COMPONENT-LOADER-INHERITED` | A loader is declared in a superclass. | Move it into the component. |
+| `OBS-COMPONENT-LOADER-PROP-ASSIGNED` | A loader assigns a prop. | Assign a `@State` field. |
+| `OBS-COMPONENT-BOUND-DECLARATION` | A `@Bound` field is not set from a parameter in each constructor, or has an initializer, `static`, `final` or `@State`. | Set it as `this.value = value` in each constructor. |
+| `OBS-COMPONENT-BOUND-STATIC` | A static component has a `@Bound` field. | Make it reactive, or remove `@Bound`. |
+| `OBS-COMPONENT-BOUND-LIST` | A `@Bound` field is a `ReactiveList`. | Pass the list as a prop and give a callback. |
+
+## Styles
+
+| Code | Cause | Correction |
+| --- | --- | --- |
+| `OBS-STYLE-NOT-A-CHAIN` | A style lambda with a block body. | Write one chain, `s -> s.a(...).b(...)`. |
+| `OBS-STYLE-UNSUPPORTED` | Something that is not a style where a style is expected. | Pass a style lambda or a style field. |
+| `OBS-STYLE-DECLARATION-UNSUPPORTED` | A method that is not a style property. | Use a [property method](/reference/styles/), or `custom(...)`. |
+| `OBS-STYLE-CUSTOM-PROPERTY-INVALID` | The name of `custom(...)` is not a constant property name. | Use a constant string, such as `"letter-spacing"` or `"--gap"`. |
+| `OBS-STYLE-VALUE-PATTERN-MISMATCH` | A value does not match its pattern, for example a wrong `hex(...)`. | Correct the value. |
+| `OBS-STYLE-NESTED-SELECTOR` | A pseudo-class or group style inside another one. | Put it at the top level, or inside `when(...)`. |
+| `OBS-STYLE-GROUP-INVALID` | `group(...)` does not get a `static final Group` field. | Declare `static final Group NAME = new Group();`. |
+| `OBS-STYLE-GROUP-CONDITIONAL` | `group(...)` inside `when(...)` or a pseudo-class. | Put it at the top level. |
+| `OBS-STYLE-MATCH-CASES-INVALID` | The cases of `match(...)` are not one lambda chain. | Write `m -> m.on(...).otherwise(...)`. |
+| `OBS-STYLE-MATCH-CONSTANT-INVALID` | `on(...)` gets something that is not an enum constant. | Use enum constants. |
+| `OBS-STYLE-MATCH-DUPLICATE-CASE` | A constant appears in two cases. | Remove one of them. |
+| `OBS-STYLE-MATCH-OTHERWISE-MISPLACED` | `otherwise(...)` is not last, or appears twice. | Put one `otherwise` at the end. |
+| `OBS-STYLE-FIELD-UNREACHABLE` | `include(...)` gets a field that is not `final`, or of another object. | Include a `final` field of this component or a `static final` field. |
+| `OBS-STYLE-RECURSIVE` | A style includes itself. | Remove the cycle. |
+
+## Linking a page
+
+The linker joins all components of a page. It finds problems that no single component shows.
+
+| Code | Cause | Correction |
+| --- | --- | --- |
+| `OBS-LINK-COMPONENT-CYCLE` | A component contains itself, also through others. | Remove the recursion. |
+| `OBS-LINK-LOADER-IN-CREATED-UNIT` | A component with a loader is in a row or in a branch of a condition. | Load the data in the page and pass it. |
+| `OBS-LINK-FIELD-WITHOUT-STATE` | The view reads a field without `@State` that is not a prop. | Add `@State`. |
+| `OBS-LINK-ID-COLLISION` | Two component classes get the same id. | Rename one class. |
+| `OBS-LINK-UNIT-MISSING` | No blueprint for a component. | Build its library with `-Aobsession.emit=true`. |
+| `OBS-LINK-UNIT-FORMAT` | A blueprint cannot be read. | Rebuild the module that contains it. |
+| `OBS-LINK-INLINE-PROP-MISSING` | A component was changed after the module that uses it was built. | Rebuild that module. |
+| `OBS-LINK-SLOT-CONTENT-MISSING` | The called constructor does not set content that the view shows. | Call a constructor that sets it, or rebuild. |
+| `OBS-LINK-PLAN-UNSUPPORTED` | The view uses a form that the render plan does not support yet. | Remove it from the view. |
+| `OBS-GEN-CSS-CLASS-CONFLICT` | Two components from separate builds give one class two rules. | Change one style, or compile the components together. |
+
+## Pages and the head
+
+| Code | Cause | Correction |
+| --- | --- | --- |
+| `OBS-PAGE-PATH-INVALID` | The path of `@Page` is not valid. | Use `/` or segments of `A-Z a-z 0-9 . _ ~ -`, without a trailing `/`. |
+| `OBS-PAGE-PATH-DUPLICATE` | Two pages have the same path. | Change one path. |
+| `OBS-PAGE-CONSTRUCTOR-MISSING` | The page has no constructor without parameters, or is abstract. | Add a non-private constructor without parameters. |
+| `OBS-PAGE-HEAD-NOT-ON-PAGE` | `@Head` on a component without `@Page`. | Add `@Page`, or remove `@Head`. |
+| `OBS-PAGE-HEAD-DUPLICATE` | Two `@Head` methods. | Join them into one. |
+| `OBS-PAGE-HEAD-SIGNATURE` | A `@Head` method has parameters or does not return `HeadView`. | Return `HeadView` and remove the parameters. |
+| `OBS-PAGE-TITLE-DUPLICATE` | More than one title. | Keep the title of `@Page` or one `title(...)`. |
+| `OBS-HEAD-COMPONENT-STATE` | A head component has a `@State` field. | Give the value through the constructor. |
+| `OBS-HEAD-COMPONENT-LOADER` | A head component has a loader. | Load the data in the page. |
+| `OBS-HEAD-COMPONENT-HANDLER` | A head component has a handler. | Remove the handler. |

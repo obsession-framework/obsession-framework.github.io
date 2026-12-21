@@ -1,0 +1,211 @@
+---
+title: Installation
+description: Add Obsession to a Spring Boot application with Gradle or Maven.
+---
+
+import { Steps, Tabs, TabItem, Aside, FileTree } from '@astrojs/starlight/components';
+
+Obsession has two parts. A **library** serves the pages at run time. An **annotation processor**
+compiles the pages at build time. You add both to a Spring Boot application.
+
+## Start from the starter project
+
+The fastest way is to clone the starter project. It has one page and the correct build file.
+
+```sh
+git clone https://github.com/danyazero/obsession-starter.git
+cd obsession-starter
+./gradlew bootRun
+```
+
+Open http://localhost:8080. You see a counter.
+
+## Add Obsession to an existing project
+
+<Steps>
+
+1. Make sure that the project uses **Java 21** and **Spring Boot 4.2** with Spring MVC. Spring WebFlux
+   is not supported.
+
+2. Add the JitPack repository and the two dependencies.
+
+    <Tabs syncKey="build">
+    <TabItem label="Gradle">
+
+    ```groovy title="build.gradle"
+    repositories {
+        mavenCentral()
+        maven { url 'https://jitpack.io' }
+    }
+
+    dependencies {
+        implementation 'com.github.danyazero.obsession:obsession-spring-boot-starter:v0.3.3'
+        annotationProcessor 'com.github.danyazero.obsession:processor:v0.3.3'
+    }
+    ```
+
+    </TabItem>
+    <TabItem label="Maven">
+
+    ```xml title="pom.xml"
+    <repositories>
+        <repository>
+            <id>jitpack.io</id>
+            <url>https://jitpack.io</url>
+        </repository>
+    </repositories>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.github.danyazero.obsession</groupId>
+            <artifactId>obsession-spring-boot-starter</artifactId>
+            <version>v0.3.3</version>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>com.github.danyazero.obsession</groupId>
+                            <artifactId>processor</artifactId>
+                            <version>v0.3.3</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+    ```
+
+    </TabItem>
+    </Tabs>
+
+3. Build the project.
+
+    <Tabs syncKey="build">
+    <TabItem label="Gradle">
+
+    ```sh
+    ./gradlew build
+    ```
+
+    </TabItem>
+    <TabItem label="Maven">
+
+    ```sh
+    ./mvnw package
+    ```
+
+    </TabItem>
+    </Tabs>
+
+4. Make sure that the build shows no `OBS-` errors.
+
+</Steps>
+
+<Aside type="caution">
+Use the same version for the starter and for the processor. The processor writes code that the
+library of the same version reads. Different versions can cause errors at run time.
+</Aside>
+
+## Why there are two dependencies
+
+The two dependencies work at different times. The **starter** works when the application runs. It
+contains the API that you write against, the code that writes HTML into a response, the browser
+runtime, and the Spring Boot auto-configuration that maps every page to a URL. It also brings
+Spring MVC and Jackson, so you do not add them yourself.
+
+The **processor** works only when `javac` compiles your project. It reads each component, checks
+it, and writes the code of the page. It is not on the class path of the running application.
+
+Because the work is divided in this way, a missing processor does not cause an error. The
+application starts, but it has no pages, and Spring answers `404` for every page path. When this
+occurs, look at the `annotationProcessor` line first.
+
+## What the build adds to your project
+
+For each page, the processor writes Java classes and resources into the build directory. The tree
+shows the Gradle paths; Maven writes the same files under `target/`. You do not edit these files,
+and you do not commit them: the next build writes them again.
+
+<FileTree>
+- build/
+  - generated/sources/annotationProcessor/java/main/com/example/
+    - Counter$$Page.java the page shell: it writes the document
+    - Counter$$Renderer.java the server renderer of the component
+    - Counter$$Actions.java only if the component has server handlers
+  - classes/java/main/META-INF/obsession/
+    - pages the index of all pages
+    - actions.properties the index of all server handlers
+    - oqyoal.d979c3d1.js the JavaScript bundle of the page
+    - oqyoal.34037e2a.css the stylesheet of the page
+</FileTree>
+
+The `$$Page` class writes the whole document, and the `$$Renderer` class writes the HTML of one
+component. A `$$Actions` class appears only when a component has a server handler. The names of
+the bundles contain a hash of their content. Thus the server can tell the browser to keep them in
+its cache for one year: a new build makes a new name.
+
+The browser runtime, `runtime.<hash>.js`, is not in your build directory. It comes in the JAR of
+the starter, and it is the same for all pages. The page [Configuration](/reference/configuration/)
+gives the URLs and the options of the processor.
+
+## Check the installation
+
+<Steps>
+
+1. Add this class to the package of your application.
+
+    ```java title="src/main/java/com/example/Hello.java"
+    package com.example;
+
+    import ua.danyazero.obsession.api.Page;
+    import ua.danyazero.obsession.api.Text;
+    import ua.danyazero.obsession.api.component.ReactiveComponent;
+    import ua.danyazero.obsession.api.view.ReactiveView;
+
+    import static ua.danyazero.obsession.api.elements.ReactiveElements.*;
+
+    @Page(path = "/hello", title = "Hello")
+    public class Hello implements ReactiveComponent {
+
+        @Override
+        public ReactiveView render() {
+            return h1(Text.of("Hello, Obsession"));
+        }
+    }
+    ```
+
+2. Run the application.
+
+    <Tabs syncKey="build">
+    <TabItem label="Gradle">
+
+    ```sh
+    ./gradlew bootRun
+    ```
+
+    </TabItem>
+    <TabItem label="Maven">
+
+    ```sh
+    ./mvnw spring-boot:run
+    ```
+
+    </TabItem>
+    </Tabs>
+
+3. Open http://localhost:8080/hello.
+
+4. Make sure that the page shows the heading "Hello, Obsession".
+
+</Steps>
+
+## Next step
+
+Continue to [Your first page](/start/first-page/) to add state and an event handler.

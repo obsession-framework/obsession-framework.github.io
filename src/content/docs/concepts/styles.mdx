@@ -1,0 +1,204 @@
+---
+title: Styles
+description: Write CSS as typed Java, scope it to a component, and change it with the state.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+In Obsession, a style is Java code next to the element that uses it. You do not invent class
+names, and you do not keep a separate stylesheet in sync. The compiler makes the CSS from your
+code, and it gives each component its own classes, so a style never changes the look of another
+component.
+
+```java
+final Style CARD = s -> s
+        .display(Display.FLEX)
+        .alignItems(AlignItems.CENTER)
+        .gap(px(12))
+        .padding(px(16))
+        .border(px(1), BorderStyle.SOLID, hex("#d0d7de"))
+        .hover(h -> h.borderColor(hex("#0969da")));
+
+@Override
+public ReactiveView render() {
+    return div(it -> it.style(CARD), Text.of(title));
+}
+```
+
+## A style is a chain of declarations
+
+`Style` is a functional interface. Its lambda gets a builder, and each method of the builder is one
+CSS declaration. The methods have the names of CSS properties in camel case: `backgroundColor` for
+`background-color`, `flexGrow` for `flex-grow`.
+
+The values are typed. A keyword is an enum constant, such as `Display.FLEX` or
+`TextDecoration.LINE_THROUGH`. A length comes from a function of `Css`: `px(8)`, `rem(1.5)`,
+`percent(100)`, `em`, `vw` and `vh`. A color comes from `hex("#ff4500")`, `rgb(...)`, `rgba(...)` or
+`NamedColor`. A font family comes from `family("Inter")` or `GenericFamily`. Each property accepts
+only the types that are correct for it. Thus `width(Display.FLEX)` does not compile, and a
+misspelled property is a compiler error, not a silent rule that does nothing.
+
+The lambda is read by the compiler, so it must be one chain. A block body with statements cannot
+become CSS, and the compiler reports `OBS-STYLE-NOT-A-CHAIN`.
+
+## Where to declare a style
+
+The usual place is a `final` field of the component, as `CARD` above. A `static final` field works
+too, and you can share it between components. You can also write the lambda directly in the
+attribute, which is convenient for a short style:
+
+```java
+span(it -> it.style(s -> s.fontWeight(FontWeight.BOLD)), Text.of(name))
+```
+
+An element can take several styles at once. When two styles set the same property, the later one
+wins:
+
+```java
+div(it -> it.style(ROW, SELECTED), ...)
+```
+
+To build one style from others, use `include(...)` (see below).
+
+## Styles that follow the state
+
+A style can read state and props. `when(condition, style)` adds declarations only while the
+condition is `true`, and `when(condition, then, otherwise)` chooses between two sets:
+
+```java
+final Style TITLE = s -> s
+        .flexGrow(1)
+        .when(task.get().done(), st -> st
+                .textDecoration(TextDecoration.LINE_THROUGH)
+                .opacity(0.5));
+
+final Style VALUE = s -> s
+        .fontSize(px(64))
+        .when(value > 0,
+                st -> st.color(hex("#2da44e")),
+                st -> st.color(hex("#cf222e")));
+```
+
+When the condition changes, the browser changes only the classes of the element. The CSS itself
+does not change.
+
+For a choice between more than two cases, use `match(...)` with an enum:
+
+```java
+final Style BADGE = s -> s
+        .padding(px(2), px(8))
+        .match(status, m -> m
+                .on(Status.OPEN, st -> st.backgroundColor(hex("#dafbe1")))
+                .on(Status.BLOCKED, Status.FAILED, st -> st.backgroundColor(hex("#ffebe9")))
+                .otherwise(st -> st.backgroundColor(hex("#eaeef2"))));
+```
+
+Each case is an enum constant, because the compiler writes every case into the stylesheet in
+advance. A constant can appear only in one case, and `otherwise` comes last.
+
+A value can also come from the state or a prop directly, for example `width(px(size))` where `size`
+is a prop. The compiler cannot know this value in advance. It writes a rule that reads a CSS
+custom property, and the element sets that property in its `style` attribute.
+
+## States of the element: hover, focus and others
+
+`hover`, `focus`, `focusVisible`, `focusWithin`, `active`, `disabled`, `checked`, `visited`,
+`firstChild` and `lastChild` take a style that applies only in that state of the element.
+`placeholder`, `selection`, `before` and `after` style a part of the element:
+
+```java
+final Style FIELD = s -> s
+        .padding(px(8), px(12))
+        .border(px(1), BorderStyle.SOLID, hex("#8c959f"))
+        .focus(f -> f.borderColor(hex("#0969da")))
+        .placeholder(p -> p.color(hex("#8c959f")))
+        .disabled(d -> d.opacity(0.5));
+```
+
+The compiler writes these rules in a fixed order, so that, for example, `active` wins over `hover`
+when both apply. You cannot put one state inside another state, such as a `hover` inside a
+`focus`. You can put a state inside `when(...)`, as in the starter project, where the hover color
+depends on the value:
+
+```java
+.when(value > 0,
+        st -> st.hover(h -> h.color(hex("#2da44e"))),
+        st -> st.hover(h -> h.color(hex("#cf222e"))))
+```
+
+`before` and `after` need the property `content`. Give it with `custom("content", "''")`.
+
+## Style a child when its parent is hovered
+
+Sometimes an element must change when the user moves the pointer over its parent, for example a
+"Delete" icon that appears on the hover of a row. Mark the parent with a **group**, and use
+`groupHover` or `groupFocusWithin` in the child:
+
+```java
+public class Corners implements ReactiveComponent {
+
+    static final Group CARD = new Group();
+
+    final Style CORNER = s -> s
+            .opacity(0.0)
+            .groupHover(CARD, st -> st.opacity(1.0));
+    // ...
+}
+
+// in the row component
+final Style ROW = s -> s
+        .group(Corners.CARD)
+        .position(Position.RELATIVE);
+```
+
+A group is a `static final Group` field, and the compiler names the group after the field. The group
+can be in another component, as above. `group(...)` marks the element itself, so it cannot be
+inside `when(...)` or inside a state.
+
+## Reuse a style
+
+`include(...)` copies the declarations of other styles into this style. Later declarations win, so
+you can include a base style and then change a part of it:
+
+```java
+final Style BUTTON = s -> s
+        .padding(px(8), px(16))
+        .cursor(Cursor.POINTER);
+
+final Style DANGER = s -> s
+        .include(BUTTON)
+        .color(hex("#cf222e"));
+```
+
+A style can include a `final` field of the component or a `static final` field, but not a style of
+another object. A style cannot include itself, also through other styles.
+
+## A property that the API does not have
+
+The typed API covers the common properties. For any other property, use `custom(property, value)`:
+
+```java
+.custom("letter-spacing", "2px")
+.custom("pointer-events", "none")
+```
+
+The name must be a constant string, because it becomes a part of a class name. It can also be a CSS
+variable, such as `"--gap"`. The value can come from state or a prop. It cannot contain `;`, `{`,
+`}`, `<`, `>`, a double quote or a backslash, so a value cannot break out of its rule.
+
+## What the compiler makes from a style
+
+The compiler makes **atomic** classes: one class for each pair of a property and a value, such as
+`.o1s37gbb{color:red}`. The name is a hash of the rule, so two elements with the same declaration
+share one class. All classes of a page go into one stylesheet with a hashed name, and the browser
+keeps it in its cache. The server writes the classes into the HTML, so the page has its look before
+any script runs.
+
+This design explains why styles do not leak: no class name comes from you, so no other component
+can use your class by accident. The page [The build pipeline](/architecture/build/#styles)
+describes it in more detail.
+
+<Aside type="note">
+The full list of properties and values is on the page
+[Style properties](/reference/styles/).
+</Aside>

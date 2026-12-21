@@ -1,0 +1,106 @@
+---
+title: The build pipeline
+description: What the annotation processor does with your components, stage by stage.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+The Obsession processor is a standard Java annotation processor. `javac` calls it for each round of
+compilation, and it receives the syntax trees of your classes. It works in four stages: analyze,
+link, plan and generate. Each stage has one job, and each stage hands a simple data structure to
+the next.
+
+## Analyze: from Java to a blueprint
+
+The first stage looks at one component at a time. It finds the classes that implement
+`ReactiveComponent`, `StaticComponent` or `HeadComponent`, and it reads their fields, constructors,
+loaders, styles, `render()` and handlers.
+
+The stage turns this Java into a **blueprint**. A blueprint is a small, language-neutral description
+of the component: its state fields, its props and the constructors that set them, its loaders, its
+CSS rules and its view as a tree of expressions. The tree contains only things that both Java and
+JavaScript can express: elements, texts, conditions, lists, reads of fields, operators and the
+statements of handlers. A method call that has no meaning in the browser cannot enter this tree.
+At that point the analyzer reports an `OBS-` error with the position in your source, and `javac`
+shows it as a normal compiler error.
+
+The analyzer also divides the server handlers. It finds the expressions that use a Spring bean and
+copies each of them into an **action**: a static method that the server can call with the values
+that the expression reads.
+
+Why a blueprint, and not the Java tree directly? Because the next stages must also work for
+components that are not in the current compilation. A component from a library has no source tree,
+but it can have a blueprint: with `-Aobsession.emit=true`, the processor writes the blueprint of
+each component as JSON next to its class, as `Card.obsession.json` beside `Card.class`. The
+processor of an application finds the class on the class path and reads the blueprint beside it.
+
+## Link: from components to a page
+
+A page uses other components, and they use more components. The linker starts at the page and
+collects all components that it reaches. This set is the **closure** of the page. The linker then
+gives each component a short id, a hash of its class name, such as `oqyoal`, and checks that no
+component contains itself.
+
+Then the linker decides which components keep their own code. A component that has state, loaders,
+server handlers or a handler status needs its own place at run time: a renderer on the server, a
+function in the bundle and markers in the HTML. Such a component is a **boundary**. Every other
+component is **inlined**: the linker copies its view into the view of its parent and replaces its
+props with the arguments of the call. After this step, a small presentational component costs
+nothing. It is as if you wrote its elements in the parent yourself.
+
+The linker also checks the rules that need the whole page: a component in a row of a list cannot
+have a loader, content passed into a component must exist, and the page has at most one title.
+
+## Plan: what is static and what changes
+
+The planner walks the view of each boundary and separates what is constant from what can change.
+Adjacent constant markup, such as `<li><span>`, joins into one piece. Each element that has a
+dynamic attribute, a dynamic text or an event handler gets a small number, its **address**. Each
+place where the structure can change, a list, a condition, a child boundary or a slot for content,
+gets a **boundary id**.
+
+The plan is the contract between the server and the browser. The server writes the addresses and
+the ids into the HTML. The browser uses the same numbers to find the elements. Because both sides
+come from the same plan, they always agree.
+
+## Generate: the output files
+
+The last stage writes the files from the plans:
+
+- For each boundary, a Java **renderer** that writes the constant byte arrays and the dynamic
+  values into the response, in the order of the document.
+- For each page, a **page shell** that writes the document, runs the loaders and the head, and
+  catches failures.
+- For each component with server handlers, an **actions** class with one static method for each
+  action.
+- For each page, a JavaScript **bundle**. It contains one function for each boundary that connects
+  the addresses to signals and effects. It imports the shared runtime.
+- For each page, a **stylesheet**, if the page has styles.
+- Two index files, `pages` and `actions.properties`, that the Spring module reads when the
+  application starts.
+
+The bundle and the stylesheet get a name with a hash of their content, so a browser can keep them
+in its cache without a check.
+
+## Styles
+
+A style lambda goes through the same stages. The analyzer reads the chain of declarations and gives
+each pair of a property and a value one **atomic** class, named after a hash of the rule. Two
+elements with the same declaration share the class. A pseudo-class, such as `hover`, or a group
+gives the class a selector and a position in a fixed order of rules.
+
+What happens next depends on the value:
+
+- A constant value, such as `px(8)`, becomes a fixed class on the element.
+- A choice between constants, such as `when(done, ...)` or `match(...)`, becomes a class that the
+  element gets or loses when the condition changes. The CSS itself stays the same.
+- A value that is computed from state or props, such as `px(size)`, becomes a rule that reads a CSS
+  custom property. The element sets this property in its `style` attribute, and an effect updates it.
+
+All classes of a page go into the stylesheet of the page. No class name comes from the user, and the
+names are hashes, so styles of different components cannot collide.
+
+<Aside type="note">
+The pipeline runs for each page separately. Thus a page carries only the code and the CSS of the
+components that it really uses.
+</Aside>

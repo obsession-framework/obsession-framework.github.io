@@ -1,0 +1,107 @@
+---
+title: Elements and attributes
+description: All elements, attributes and events that a view can use.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+This page lists everything that you can put into a view. The elements of the body are static
+methods of `ReactiveElements` (and of `StaticElements` for static components). The elements of the
+head are static methods of `HeadElements`. Each element takes its attributes in a lambda, as
+described on the page [Views](/concepts/views/#attributes-and-event-handlers).
+
+## Elements of the body
+
+| Group | Elements |
+| --- | --- |
+| Sections | `main`, `header`, `footer`, `nav`, `section`, `article`, `aside`, `div` |
+| Headings | `h1`, `h2`, `h3`, `h4`, `h5`, `h6` |
+| Text | `p`, `span`, `strong`, `em`, `small`, `code`, `pre`, `br`, `hr` |
+| Lists | `ul`, `ol`, `li` |
+| Links and media | `a`, `img` |
+| Forms | `label`, `input`, `button` |
+
+Each normal element has these forms:
+
+```java
+div()                                   // no attributes, no children
+div(child, child, ...)                  // children
+div(it -> it...)                        // attributes
+div(it -> it..., child, child, ...)     // attributes and children
+```
+
+The void elements `br`, `hr`, `img` and `input` cannot have children, so they have only the first
+and the third form.
+
+A child is an element, a component, `Text.of(...)`, a list from `each(...)`, a content prop, or a
+conditional operator of these.
+
+## Attributes
+
+Each element has the common attributes. Some elements have more attributes, and the builder of
+these elements shows only the attributes that are valid for them.
+
+| Attribute method | HTML attribute | Type | Elements |
+| --- | --- | --- | --- |
+| `id(...)` | `id` | `String` | all |
+| `cls(...)` | `class` | `String` | all |
+| `style(...)` | `class` and `style` | `Style` | all |
+| `ariaLabel(...)` | `aria-label` | `String` | all |
+| `disabled(...)` | `disabled` | `boolean` | all |
+| `contentEditable(...)` | `contenteditable` | `boolean` | all |
+| `href(...)` | `href` | `String`, URL | `a` |
+| `target(...)` | `target` | `String` | `a` |
+| `rel(...)` | `rel` | `String` | `a` |
+| `download(...)` | `download` | `String` | `a` |
+| `title(...)` | `title` | `String` | `a` |
+| `src(...)` | `src` | `String`, URL | `img` |
+| `alt(...)` | `alt` | `String` | `img` |
+| `width(...)`, `height(...)` | `width`, `height` | `int` | `img` |
+| `htmlFor(...)` | `for` | `String` | `label` |
+| `type(...)` | `type` | `String` | `input`, `button` |
+| `name(...)` | `name` | `String` | `input`, `button` |
+| `value(...)` | `value` | `String` | `input`, `button` |
+| `checked(...)` | `checked` | `boolean` | `input` |
+| `required(...)` | `required` | `boolean` | `input` |
+| `readOnly(...)` | `readonly` | `boolean` | `input` |
+| `placeholder(...)` | `placeholder` | `String` | `input` |
+| `min(...)`, `max(...)`, `step(...)` | `min`, `max`, `step` | `String` | `input` |
+| `maxLength(...)` | `maxlength` | `int` | `input` |
+
+A `boolean` attribute is present when its value is `true`. An attribute with the value `null` is
+not written. A URL attribute never gets a `javascript:` URL: the value becomes `about:invalid`.
+
+`cls(...)` and `style(...)` can be on the same element. The classes of the style and your classes
+then go into one `class` attribute.
+
+## Events
+
+| Method | Browser event | Handler forms |
+| --- | --- | --- |
+| `onClick(...)` | `click` | `() -> ...`, `e -> ...`, `this::name` |
+| `onKeyUp(...)` | `keyup` | `() -> ...`, `e -> ...`, `this::name` |
+
+The event `e` is an `Event<T>`, where `T` is the type of the element. It has two fields: `key`, the
+key of a keyboard event, and `target`, the element.
+
+| Type of `target` | Fields |
+| --- | --- |
+| `HTMLElement` | `value`, `textContent` |
+| `HTMLInputElement` | `value`, `textContent`, `defaultValue`, `placeholder`, `required` |
+| `HTMLButtonElement` | `value`, `textContent` |
+
+## Elements of the head
+
+The head method and head components use `headOf(...)` with these elements:
+
+| Element | Attributes |
+| --- | --- |
+| `title(String text)` | none |
+| `meta(it -> ...)` | `name`, `content`, `property`, `httpEquiv`, `media` |
+| `link(it -> ...)` | `rel`, `href`, `type`, `title`, `media`, `sizes`, `hreflang`, `crossOrigin`, `as`, `integrity` |
+| `base(it -> ...)` | `href`, `target` |
+
+<Aside type="note">
+The list of elements, attributes and events is generated from YAML files in the module
+`api-codegen` of the repository. A new element or attribute is one entry in such a file.
+</Aside>

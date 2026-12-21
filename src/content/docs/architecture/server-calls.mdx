@@ -1,0 +1,100 @@
+---
+title: Server calls
+description: What a server handler sends to the server, what comes back, and how failures travel.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+The page [Server handlers](/server/handlers/) shows how you write a server handler. This page shows
+what happens on the network. You do not need it to use Obsession, but it helps when you look at the
+network tab of the browser, or when you put a proxy or a security filter in front of the
+application.
+
+## Runs and actions
+
+At build time, the processor cuts each server handler into parts. Each expression that uses a
+Spring bean becomes an **action**: a static method in the generated class `Name$$Actions`, with a
+name such as `add$k3fqzb`. Its parameters are the values that the expression reads.
+
+At run time, one execution of an action is a **run**. One click can cause several runs, and the
+browser groups consecutive runs into one request when no browser code between them needs a result.
+
+## The request
+
+The browser sends a `POST` request to the action path and the id of the component:
+
+```http
+POST /_obsession/actions/k2q7ra HTTP/1.1
+Content-Type: application/json
+
+{"runs":[{"action":"add$k3fqzb","args":{"text":"Buy milk"}}]}
+```
+
+The body lists the runs in order. Each run names its action and gives its arguments by name. The
+browser sends only the values that the action reads, not the whole state of the component. When an
+earlier run of the same request writes a variable that a later run reads, the browser does not send
+that variable: the server takes the value from the earlier run.
+
+The path `/_obsession/actions` is the default. You can change it with the property
+`obsession.actions.path`.
+
+## The response
+
+When all runs succeed, the server answers with `200` and one result for each run:
+
+```json
+{"results":[{"value":{"id":3,"title":"Buy milk","done":false}}]}
+```
+
+A result has one of three forms. `{}` means that the run has no result, for example `service.log(x);`.
+`{"value": ...}` gives the value of an expression that the browser uses, for example the argument of
+`tasks.add(...)`. `{"set": {"total": 42}}` gives the value of a variable that the run assigned, for
+example `total = service.count();`.
+
+When a run throws an exception, the server stops at that run. It still answers with `200`, because
+the request itself was correct, and adds an `error`:
+
+```json
+{
+  "results": [],
+  "error": {
+    "at": 0,
+    "incident": "8f6d7b0e-1d2c-4a51-9a33-7c0b2f4e9d11",
+    "message": "The title is taken",
+    "types": ["com.example.TitleTaken", "java.lang.RuntimeException", "java.lang.Exception", "java.lang.Throwable"],
+    "details": "Buy milk"
+  }
+}
+```
+
+`at` is the index of the failed run. `types` lists the class of the exception and all its
+superclasses, so that a `catch` clause in the browser can match a superclass. `details` is present
+only when the exception implements `ErrorDetails`.
+
+## What the browser does with the answer
+
+The browser continues the handler with the results. At the place of the failed run, it throws the
+exception again, as a JavaScript object with the same message, types and details. If the handler
+catches the exception and then reaches a later run of the same request, the browser sends that run
+again in a new request. Thus a handler behaves as if each server call were a normal method call.
+
+When the request does not reach the server, or the server answers with another status, the browser
+throws a `TransportException` at the place of the first run.
+
+## Other answers
+
+The server answers with an error status only when the request itself is wrong:
+
+| Status | When |
+| --- | --- |
+| `400 Bad Request` | The body is not JSON, has no list of runs, or an argument has a wrong type. |
+| `403 Forbidden` | The request comes from another site (`Sec-Fetch-Site` or `Origin`). |
+| `404 Not Found` | The component or the action does not exist, for example after a new deploy. |
+| `405 Method Not Allowed` | The method is not `POST`. |
+| `415 Unsupported Media Type` | The content type is not `application/json`. |
+
+<Aside type="note">
+After a new deploy, the names of the actions can change. A page that a user opened before the
+deploy then gets `404` for its calls, and the call fails with a `TransportException`. The user must
+load the page again.
+</Aside>

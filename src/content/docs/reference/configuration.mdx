@@ -1,0 +1,190 @@
+---
+title: Configuration
+description: Application properties, processor options, endpoints, generated files, and how to publish components in a library.
+---
+
+import { Tabs, TabItem, FileTree, Aside } from '@astrojs/starlight/components';
+
+Obsession needs almost no configuration. The Spring Boot starter configures itself when the
+application is a servlet web application, and the processor runs when it is on the annotation
+processor path. This page lists the few settings that exist, and the files and endpoints that you
+can meet.
+
+## Application properties
+
+| Property | Default | Description |
+| --- | --- | --- |
+| `obsession.actions.path` | `/_obsession/actions` | The path that receives the calls of server handlers. |
+
+The path has one or more segments, each with a `/` before it, and no `/` at the end. A segment can
+contain `A-Z`, `a-z`, `0-9`, `.`, `_`, `~` and `-`. A wrong value stops the application at startup
+with a message that names the property. Change the path when it conflicts with a path of your
+application, or when a proxy needs a separate prefix for API traffic:
+
+```properties title="application.properties"
+obsession.actions.path=/api/ui
+```
+
+## Processor options
+
+Give processor options to `javac` with `-A`:
+
+<Tabs syncKey="build">
+<TabItem label="Gradle">
+
+```kotlin title="build.gradle.kts"
+tasks.withType<JavaCompile>().configureEach {
+    options.compilerArgs.add("-Aobsession.dump=true")
+}
+```
+
+</TabItem>
+<TabItem label="Maven">
+
+```xml title="pom.xml"
+<plugin>
+  <groupId>org.apache.maven.plugins</groupId>
+  <artifactId>maven-compiler-plugin</artifactId>
+  <configuration>
+    <compilerArgs>
+      <arg>-Aobsession.dump=true</arg>
+    </compilerArgs>
+  </configuration>
+</plugin>
+```
+
+</TabItem>
+</Tabs>
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `obsession.emit` | `false` | Writes the blueprint of each component into the output as JSON. Use it in a library of components. |
+| `obsession.dump` | `false` | Prints the blueprint of each component as a compiler note. Use it to see how the processor reads your code. |
+
+## Components in a library
+
+An application can use components from another module or JAR. The processor of the application
+does not see the source of these components, so it needs their blueprints. Build the library with
+the processor and with `obsession.emit`:
+
+<Tabs syncKey="build">
+<TabItem label="Gradle">
+
+```kotlin title="ui-kit/build.gradle.kts"
+dependencies {
+    implementation("com.github.danyazero.obsession:obsession-spring-boot-starter:v0.3.3")
+    annotationProcessor("com.github.danyazero.obsession:processor:v0.3.3")
+}
+
+tasks.withType<JavaCompile>().configureEach {
+    options.compilerArgs.add("-Aobsession.emit=true")
+}
+```
+
+</TabItem>
+<TabItem label="Maven">
+
+```xml title="ui-kit/pom.xml"
+<dependencies>
+  <dependency>
+    <groupId>com.github.danyazero.obsession</groupId>
+    <artifactId>obsession-spring-boot-starter</artifactId>
+    <version>v0.3.3</version>
+  </dependency>
+</dependencies>
+
+<build>
+  <plugins>
+    <plugin>
+      <groupId>org.apache.maven.plugins</groupId>
+      <artifactId>maven-compiler-plugin</artifactId>
+      <configuration>
+        <annotationProcessorPaths>
+          <path>
+            <groupId>com.github.danyazero.obsession</groupId>
+            <artifactId>processor</artifactId>
+            <version>v0.3.3</version>
+          </path>
+        </annotationProcessorPaths>
+        <compilerArgs>
+          <arg>-Aobsession.emit=true</arg>
+        </compilerArgs>
+      </configuration>
+    </plugin>
+  </plugins>
+</build>
+```
+
+</TabItem>
+</Tabs>
+
+The library then contains a blueprint for each component, next to the class of the component. For
+`com.example.ui.Card`, the JAR has `com/example/ui/Card.class`, the blueprint
+`com/example/ui/Card.obsession.json`, and a small generated class `Card$$Blueprint` that marks the
+component as one that has a blueprint. Keep these files together when you package or repackage
+the library.
+
+The application must use the same version of the processor as the library, because the format of a
+blueprint can change between versions. When the versions differ, the build of the application
+stops with `OBS-VIEW-COMPONENT-BLUEPRINT-BROKEN`.
+
+Pages, renderers and bundles are always made by the application, never by the library. Thus a
+component from a library is inlined and optimized in the page that uses it, in the same way as a
+local component.
+
+## Endpoints
+
+The starter registers these routes, with the context path of the application before them:
+
+| Method and path | Purpose | Cache |
+| --- | --- | --- |
+| `GET` the path of each `@Page` | The HTML of the page. | `no-cache` |
+| `GET /_obsession/{file}` | The bundles, the runtime and the stylesheets. | `public, max-age=31536000, immutable` |
+| `POST {obsession.actions.path}/{component}` | The calls of server handlers. | none |
+
+Other methods on these paths get `405 Method Not Allowed`. When the application has no pages, the
+starter registers no routes.
+
+If you use Spring Security, permit these paths for the users who may see the pages. The action path
+does not carry a CSRF token. The starter checks the origin of each call instead, as described in
+[Server handlers](/server/handlers/#security).
+
+## JSON of state and server calls
+
+The state in the page and the arguments and results of server calls are JSON. Obsession uses its
+own Jackson mapper for them, not the `ObjectMapper` of the application, so that the browser always
+gets the same format. The mapper has these settings:
+
+- An `Instant` is written as text with nine digits of fractions of a second, for example
+  `2026-12-14T10:15:30.000000000Z`.
+- A `ReactiveList` can be read from a JSON array.
+- A `null` for a primitive parameter is an error, and the server answers with `400`.
+
+Other types use the defaults of Jackson 3. A record is written as an object with its components.
+
+## Generated files
+
+You do not edit or commit these files. They are listed here so that you know what you see in the
+build directory and in the JAR.
+
+<FileTree>
+- build/generated/sources/annotationProcessor/java/main/com/example/
+  - Counter$$Page.java the page shell
+  - Counter$$Renderer.java the server renderer of a boundary
+  - Counter$$Actions.java the server parts of handlers
+  - Counter$$Blueprint.java only with `obsession.emit`
+- build/classes/java/main/com/example/
+  - Counter.obsession.json the blueprint, only with `obsession.emit`
+- build/classes/java/main/META-INF/obsession/
+  - pages the index of pages
+  - actions.properties the index of action classes
+  - k2q7ra.3f9a1c0e.js the bundle of a page
+  - k2q7ra.b81d4e27.css the stylesheet of a page
+- (from the runtime JAR that the starter brings) META-INF/obsession/
+  - runtime.ba4d40b6.js the browser runtime
+  - runtime.properties the name of the runtime file
+</FileTree>
+
+<Aside type="note">
+The names with `$$` are reserved. A class, a field or a method of your own cannot contain `$`.
+</Aside>

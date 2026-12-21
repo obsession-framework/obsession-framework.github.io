@@ -1,0 +1,82 @@
+---
+title: Errors and failures
+description: What the user sees when a render, a loader or a handler fails, and where to find the cause.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Obsession moves many errors to the build: code that cannot work in the browser does not compile.
+But some errors can only occur at run time. A database is down, a loader throws, a value is `null`.
+This page describes what the framework does in these cases. The design has one goal: the user
+always sees a complete, valid page, and you always find the cause in the log.
+
+## A failure in a loader or in the head
+
+The loaders of the page and its head method run before the server sends anything. If one of them
+throws an exception, the server discards what it prepared and answers with the status
+`500 Internal Server Error`. The body of the answer is still a complete document: the normal head,
+and an error page instead of the content.
+
+## A failure while the body is written
+
+When the body fails, for example in the loader of a child component or in an expression of the
+view, the head is already in the browser, and the status `200` is already sent. The server cannot
+change the status any more. It does three things instead.
+
+First, it discards the HTML that it wrote after the last **safe point**. A safe point is the start
+or the end of a component. At a safe point, the server knows exactly which elements are open.
+Second, it closes all elements that are still open, so the document stays
+valid. Third, it writes a small failure record and an error page in a `<template>`. When the browser
+runtime starts, it finds the failure record and shows the error page instead of the half-written
+content.
+
+The default error page says that the page cannot be shown, gives an **incident id**, and has a link
+that loads the page again:
+
+```text
+The page cannot be shown
+An error occurred on the server. Incident: 3f1c9a6e-6c2b-4c5f-9d0e-2a7b8c1d4e5f
+Load the page again
+```
+
+## Find the cause with the incident id
+
+The server writes every failure to the log with the same incident id and the full stack trace. When
+a user reports the id, search the log for it:
+
+```text
+ERROR ua.danyazero.obsession.runtime.RenderContext : The render of the page failed,
+      incident 3f1c9a6e-6c2b-4c5f-9d0e-2a7b8c1d4e5f
+java.lang.IllegalStateException: ...
+```
+
+The page does not show the message of the exception or the stack trace, because they can contain
+data that the user must not see. The failure record in the page contains only the incident id and
+the names of the exception classes. When the exception implements `ErrorDetails`, the record also
+contains its details.
+
+## A failure in a server handler
+
+A failed server call does not break the page. The browser throws the exception again in the
+handler, at the place of the server call. A `catch` clause in the handler can react to it, and the
+status functions show it in the view. The page [Server handlers](/server/handlers/) describes both.
+
+The server writes the failure to the log with an incident id. An exception that implements
+`ErrorDetails` is an expected answer, so it goes to the log at the level `INFO` without a stack
+trace. Other exceptions are also recorded for Spring Boot observability, so they appear in the
+metrics and traces of the request.
+
+## A failure in the browser
+
+When a handler that runs in the browser throws an exception and no `catch` catches it, the runtime
+writes the error to the console. The rest of the page continues to work.
+
+When the runtime cannot connect a component to its HTML, for example because a proxy changed the
+markup, it leaves this component as static HTML and writes the problem to the console. The text
+stays visible, and the other components work. This rule is deliberate: a page that does not react
+is better than an empty page.
+
+<Aside type="tip">
+Open the browser console when something on a page does not react. The runtime explains each
+problem in one line, for example "The unit at ... stays static, because ...".
+</Aside>

@@ -1,0 +1,105 @@
+---
+title: Loading data
+description: Fill the state on the server with @Load, before the component renders.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Real pages show data from a database or from another service. In Obsession, a component gets this
+data in a **loader**: a method with `@Load` that runs on the server before the component renders.
+The loader writes `@State` fields, the server renders the HTML with these values, and the browser
+starts with the same values. No extra request leaves the browser.
+
+```java
+@Page(path = "/")
+public class TodoPage implements ReactiveComponent {
+
+    @State ReactiveList<Task> tasks;
+    @State int open;
+
+    @Load
+    void load(TaskService service) {
+        var all = service.findAll();
+        tasks = ReactiveList.copyOf(all);
+        open = (int) all.stream().filter(t -> !t.done()).count();
+    }
+
+    // render() ...
+}
+```
+
+## A loader is ordinary Java
+
+Look at the body of the loader above. It calls a stream, a filter and a cast, all things that
+`render()` cannot do. This is not an error. A loader is the one part of a component that the
+processor does **not** translate. It stays a Java method, and the generated renderer calls it on
+the server. You can use any Java and any library in it, and you can throw any exception.
+
+The rules for a loader are about its shape, not about its body. It returns `void`, because the
+renderer does not use a return value: the result is the state that the loader writes. It is not
+`static`, because it fills the fields of the instance. It is not `private`, because the renderer is
+another class in the same package and calls it directly. It is not overloaded, and it is declared
+in the component itself, not in a superclass.
+
+## Parameters are Spring beans
+
+Each parameter of a loader is a Spring bean. The framework finds the bean by the type of the
+parameter, in the same way as `ApplicationContext.getBean(Type.class)`. Thus you do not keep a
+service in a field of the component, and the component stays a plain object that the browser can
+also create.
+
+```java
+@Load
+void load(OrderService orders, Clock clock) {
+    recent = ReactiveList.copyOf(orders.since(clock.instant().minus(Duration.ofDays(7))));
+}
+```
+
+If no bean of the type exists, the render fails, and the page shows the error page described in
+[Errors and failures](/server/errors/).
+
+## When loaders run
+
+Loaders run for **each request**, so the page always shows current data. A component can have
+several loaders. They run in the order in which you declare them.
+
+A child component can have its own loaders. When the server renders the page, it runs the loaders
+of the parent first, and only then it creates the child. Thus the arguments of the child can use
+the loaded state of the parent:
+
+```java
+@Load
+void load(UserService users) {
+    user = users.current();
+}
+
+@Override
+public ReactiveView render() {
+    return main(new Orders(user.id()));   // Orders has its own @Load
+}
+```
+
+The loaders of the page and the head method run before the server sends the head of the document.
+The loaders of children run later, while the server writes the body.
+
+## What a loader cannot do
+
+A loader runs only on the server, and this fact gives all its limits.
+
+A loader cannot be in a component that the browser creates. The browser creates a component when it
+is a row of a list or a branch of a condition, for example `open ? new Details(id) : null`. When
+the user opens the details, there is no server render, so there is nobody to run the loader. The
+compiler reports `OBS-LINK-LOADER-IN-CREATED-UNIT`. Load the data in the page and give it to the
+row or the branch as a prop.
+
+A loader cannot assign a prop. A prop belongs to the parent, and the parent gave its value.
+
+Nobody calls a loader except the renderer. A handler cannot call it, and another method cannot call
+it. When you need the same code in a loader and somewhere else, put that code into a method without
+`@Load`.
+
+<Aside type="tip">
+To load new data after the first render, for example when the user clicks "Refresh", use a
+[server handler](/server/handlers/). A handler can call the same service and write the result into
+the state.
+</Aside>

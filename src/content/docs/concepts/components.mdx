@@ -1,0 +1,258 @@
+---
+title: Components
+description: How to write a component, give it values, let it talk to its parent and pass content into it.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+A component is a Java class that describes one part of the page. A page is a component too: it is
+the component at the top, with `@Page` on it. You build a page from components in the same way you
+build any Java program from objects: you call a constructor and pass the values that the object
+needs.
+
+## A component is a class with render()
+
+A component implements `ReactiveComponent` and returns its view from `render()`:
+
+```java
+public class Greeting implements ReactiveComponent {
+
+    String name;
+
+    public Greeting(String name) {
+        this.name = name;
+    }
+
+    @Override
+    public ReactiveView render() {
+        return p(Text.of("Hello, " + name));
+    }
+}
+```
+
+Another component uses it with `new`, in the place where its view must be:
+
+```java
+return main(
+        h1(Text.of("Welcome")),
+        new Greeting("Ada")
+);
+```
+
+This looks like ordinary Java, and you can read it as ordinary Java. But remember that the
+processor reads `render()`; it does not run it. For this reason `render()` has a fixed shape: some
+local variable declarations, and then one `return` of a view. You cannot put an `if`, a loop or a
+call of your own method in it. To choose between two views, use the conditional operator `? :`. To
+repeat a view, use a list. The pages [Views](/concepts/views/) and [Lists](/concepts/lists/)
+explain both.
+
+## Props: values from the parent
+
+The field `name` above is a **prop**. A prop is a field that the constructor sets from one of its
+parameters. The processor finds the props when it reads the constructor, so the constructor must
+be simple. It can only assign parameters to fields, in the form `this.field = parameter`, and call
+another constructor with `this(...)` or `super(...)`.
+
+This rule exists because the browser also creates components, for example when a new row appears in
+a list. The browser does not run your Java constructor. It only knows which parameter goes into
+which field. If you must compute a value, compute it in the parent and pass the result.
+
+A prop belongs to the parent. The child can read it, but it cannot assign it. When the parent gives
+a value that depends on its state, the prop follows that state: when the state of the parent
+changes, the child shows the new value.
+
+```java
+// Parent
+@State int count;
+
+return div(
+        button(it -> it.onClick(() -> count++), Text.of("+")),
+        new Greeting("visitor number " + count)   // the greeting changes with count
+);
+```
+
+<Aside type="caution">
+Do not make a prop or a `@State` field `private`. The generated renderer is a class in the same
+package, and it reads the fields directly, without reflection. The compiler reports
+`OBS-COMPONENT-FIELD-PRIVATE` for a private field.
+</Aside>
+
+## State of its own
+
+Sometimes a child needs a value that starts from the parent but then changes on its own. Mark the
+field `@State` and set it from the constructor:
+
+```java
+public class Stepper implements ReactiveComponent {
+
+    @State int value;
+
+    public Stepper(int start) {
+        this.value = start;
+    }
+
+    @Override
+    public ReactiveView render() {
+        return button(it -> it.onClick(() -> value++), Text.of(value));
+    }
+}
+```
+
+The parent gives only the first value. After that, `value` belongs to the `Stepper`, and the parent
+does not see its changes. When the parent must see the changes, use a callback (below) or a
+[`@Bound` field](/concepts/bound/).
+
+## Callbacks: tell the parent that something happened
+
+A child often must tell its parent about an event. "A task was created" is a typical example. For
+this, give the child a prop of a functional interface type, such as `Consumer<T>` or `Runnable`.
+This prop is a **callback**:
+
+```java
+public class NewTask implements ReactiveComponent {
+
+    Consumer<String> onAdd;
+
+    @State String title = "";
+
+    public NewTask(Consumer<String> onAdd) {
+        this.onAdd = onAdd;
+    }
+
+    @Override
+    public ReactiveView render() {
+        return div(
+                input(it -> it.value(title).onKeyUp(e -> title = e.target.value)),
+                button(it -> it.onClick(() -> onAdd.accept(title)), Text.of("Add"))
+        );
+    }
+}
+```
+
+The parent gives a lambda, and in this lambda it changes its own state:
+
+```java
+new NewTask(title -> tasks.add(new Task(nextId++, title, false)))
+```
+
+This pattern keeps each component responsible for its own data. `NewTask` knows nothing about the
+list. The page owns the list, so only the page changes it. A callback runs in the browser, and the
+child can call it only from an event handler, not from `render()`.
+
+A handler can be a prop too. In this example a button gets the handler from its parent and puts
+it on the element:
+
+```java
+public class ActionButton implements ReactiveComponent {
+
+    String label;
+    BrowserHandler action;
+
+    public ActionButton(String label, BrowserHandler action) {
+        this.label = label;
+        this.action = action;
+    }
+
+    @Override
+    public ReactiveView render() {
+        return button(it -> it.onClick(action), Text.of(label));
+    }
+}
+```
+
+## Content: pass a part of the view into a component
+
+A frame, a card or a dialog wraps content that its user gives. For this, give the component a prop
+of the type `ReactiveChild` and put that prop in the view:
+
+```java
+public class Card implements ReactiveComponent {
+
+    String title;
+    ReactiveChild body;
+
+    public Card(String title, ReactiveChild body) {
+        this.title = title;
+        this.body = body;
+    }
+
+    @Override
+    public ReactiveView render() {
+        return section(
+                h2(Text.of(title)),
+                body
+        );
+    }
+}
+```
+
+```java
+new Card("Profile",
+        div(
+                span(Text.of(name)),
+                button(it -> it.onClick(() -> count++), Text.of("Like"))
+        ))
+```
+
+The content stays a part of the parent. The button above changes `count` of the parent, not of the
+card, although the card shows it. The card only decides **where** the content goes.
+
+Content has one place in the page, and three rules follow from this. The component must show the
+content exactly one time. It cannot show the content inside a list, because a list repeats its
+rows. And it cannot pass the content straight to another component: it must put the content inside
+one of its own elements. When you break one of these rules, the compiler tells you which one.
+
+## Static components
+
+`StaticComponent` is the second kind of component. Its `render()` returns a `StaticView` and uses
+the elements of `StaticElements`. A static component has no event handlers, and it cannot change a
+list or the item of a row. Use it for a part of the page that only shows values, for example a
+badge or a footer.
+
+```java
+public class Badge implements StaticComponent {
+
+    String label;
+
+    public Badge(String label) {
+        this.label = label;
+    }
+
+    @Override
+    public StaticView render() {
+        return StaticElements.span(Text.of(label));
+    }
+}
+```
+
+A reactive component can contain a static component, and you use it in the same way, with `new`.
+
+## Small components cost nothing
+
+You can divide a page into many small components without a cost at run time. When a component has
+no state, no loader and no server handler, the compiler copies its view into the view of its
+parent. This step is called **inlining**. The component then has no renderer, no script and no
+markers of its own in the HTML. Only components that need it get their own code. The page
+[The build pipeline](/architecture/build/) describes this step.
+
+## Components from a library
+
+When you put components into a library module, the processor of the application must know their
+props. Build the library with the processor option `-Aobsession.emit=true`. The processor then
+writes a small description of each component, a **blueprint**, into the JAR, next to the class
+of the component. The page
+[Configuration](/reference/configuration/) shows the Gradle settings.
+
+## Rules in short
+
+The compiler checks these rules, and each rule has an `OBS-` error:
+
+| Rule | Error when it is broken |
+| --- | --- |
+| `render()` has only local variables and one `return`. | `OBS-VIEW-SHAPE` |
+| A constructor only assigns parameters to fields. | `OBS-COMPONENT-CONSTRUCTOR-BODY` |
+| A component does not assign its props. | `OBS-VALUE-PROP-ASSIGNED` |
+| Fields that the view reads are not `private`. | `OBS-COMPONENT-FIELD-PRIVATE` |
+| A child is created with `new Name(...)`, without a class body. | `OBS-VIEW-COMPONENT-UNSUPPORTED` |
+| A component does not contain itself, also through other components. | `OBS-LINK-COMPONENT-CYCLE` |
+| Names that you write do not contain `$`. | `OBS-COMPONENT-NAME-WITH-DOLLAR` |

@@ -1,0 +1,112 @@
+---
+title: State
+description: How @State fields work, where their values come from, and how a change reaches the page.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+State is the data that can change while the page is open. In Obsession, state is a field of a
+component with the annotation `@State`. You read it in the view, you change it in an event
+handler, and the page shows the change. There is no `setState`, no store and no subscription.
+
+```java
+@State int count;
+@State String query = "";
+@State boolean open;
+@State Filter filter = Filter.ALL;
+@State ReactiveList<Task> tasks = ReactiveList.of();
+```
+
+## How a change reaches the page
+
+When the processor compiles a component, it notes which parts of the view read which state field.
+In the browser, each `@State` field becomes a **signal**: a value that remembers the code that
+reads it. Each part of the view that reads the field becomes an **effect**: a small function that
+writes one text, one attribute or one region of the page.
+
+When a handler assigns a field, the signal notifies its effects, and only these effects run again.
+A text that does not read the field does not change, and the browser does not compare two trees
+of elements. For this reason an update costs about the same, whether the page is small or large.
+
+All the assignments of one handler go to the page together. If a handler changes three fields,
+each effect runs at most one time, after the handler ends.
+
+```java
+void reset() {
+    query = "";
+    filter = Filter.ALL;
+    page = 1;          // the view updates one time, after this line
+}
+```
+
+## Where the first value comes from
+
+A `@State` field gets its first value in one of three ways.
+
+The simplest way is an **initializer**: `@State int count = 3;`. The initializer must be a literal
+or a constant. It cannot read another field, because the browser also uses the initializer when
+it creates the component, before any field has a value.
+
+The second way is the **constructor**. When the constructor sets a `@State` field from a parameter,
+the parent gives the first value, and the field then changes on its own. The page
+[Components](/concepts/components/#state-of-its-own) shows an example.
+
+The third way is a **loader**. A method with `@Load` runs on the server before the render and
+can assign any `@State` field, for example with data from a database. The page
+[Loading data](/server/loaders/) describes loaders.
+
+When the server renders the page, it writes the current value of every state field into the page
+as JSON. The browser reads this JSON and starts from exactly these values. The values from the
+server replace the initializers, the loaders do not run again, and the browser does not ask the
+server.
+
+<Aside type="caution" title="State is visible">
+The values of all `@State` fields and props go into the HTML of the page, so every user can read
+them. Do not keep a password, a token or other secret data in state. Keep such data on the server,
+and use it in a [server handler](/server/handlers/).
+</Aside>
+
+## Which types can be state
+
+State travels as JSON from the server to the browser, and from the browser to the server in a
+server call. For this reason a state field must have a type that both sides read in the same way:
+a primitive or its wrapper, a `String`, an enum, a record of such values, a `ReactiveList`, or a
+date and time type of `java.time`. An enum travels as the name of its constant.
+
+Records are the normal way to keep structured data. A record cannot change, so you change the
+field that holds it. A component can create a record with its canonical constructor:
+
+```java
+record Profile(String name, String email) { }
+
+@State Profile profile = new Profile("", "");
+
+void rename(Event<HTMLInputElement> e) {
+    profile = new Profile(e.target.value, profile.email());
+}
+```
+
+For a list, use `ReactiveList`. It has its own operations, and the browser updates only the rows
+that change. The page [Lists](/concepts/lists/) describes it.
+
+## Fields without @State
+
+A field without `@State` is not visible to the browser. If the view reads such a field, the build
+fails with `OBS-LINK-FIELD-WITHOUT-STATE`, because the browser has no value to show. The view can
+read only `@State` fields, props and constants (`static final` fields with a constant value).
+
+Style fields such as `final Style ROW = s -> ...` are an exception. They are not state. The
+compiler turns them into CSS. The page [Styles](/concepts/styles/) explains how.
+
+## Where you can change state
+
+You change state only in an event handler. An assignment in `render()`, in a style or in an
+initializer is an error, because these parts of the code are not run one time. They are compiled
+into the page and they are evaluated again on each change, so an assignment there would repeat.
+The error `OBS-VALUE-WRITE-OUTSIDE-HANDLER` tells you this, and it gives three alternatives: read
+the value with a change, such as `count + 1`; give a first value in the declaration or in a loader;
+or change it in a handler.
+
+A component changes only its own state. To change the state of a parent, a child calls a
+[callback](/concepts/components/#callbacks-tell-the-parent-that-something-happened) of the parent
+or writes a [`@Bound` field](/concepts/bound/).

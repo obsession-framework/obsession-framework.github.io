@@ -1,0 +1,98 @@
+---
+title: Style properties
+description: All style properties, value functions, keywords and style operations.
+---
+
+This page lists the methods of a style builder. The page [Styles](/concepts/styles/) explains how
+to use them. All value functions are static methods of `ua.danyazero.obsession.api.style.Css`, and
+all keyword types are enums in the package `ua.danyazero.obsession.api.style`.
+
+## Values
+
+| Kind | How to write it |
+| --- | --- |
+| Length | `px(n)`, `percent(n)`, `em(n)`, `rem(n)`, `vw(n)`, `vh(n)`, with an `int` or a `double` |
+| Length or `auto` | a length, or `Auto.AUTO` |
+| Color | `hex("#rgb")`, `hex("#rrggbb")`, `hex("#rrggbbaa")`, `rgb(r, g, b)` and `rgba(r, g, b, alpha)` with `int` channels and a `double` alpha, or `NamedColor` |
+| Font family | `family("Inter")`, or `GenericFamily` (`SERIF`, `SANS_SERIF`, `MONOSPACE`, `SYSTEM_UI`) |
+| Global value | `CssWide.INHERIT`, `INITIAL`, `UNSET`, `REVERT` for a length, a color or a family; each keyword enum has the same four constants |
+
+The compiler checks the text of `hex(...)` and `family(...)` against a pattern. A wrong color is a
+compiler error, `OBS-STYLE-VALUE-PATTERN-MISMATCH`.
+
+## Properties
+
+Many properties have a form with one value for all sides, and forms with two and four values, in the
+order of CSS.
+
+| Group | Methods |
+| --- | --- |
+| Box | `display`, `boxSizing`, `width`, `height`, `minWidth`, `minHeight`, `maxWidth`, `maxHeight`, `opacity`, `visibility`, `cursor`, `zIndex` |
+| Position | `position`, `top`, `right`, `bottom`, `left`, `inset` (1, 2 or 4 values) |
+| Spacing | `margin`, `padding` (1, 2 or 4 values); `marginTop`, `marginRight`, `marginBottom`, `marginLeft`; `paddingTop`, `paddingRight`, `paddingBottom`, `paddingLeft` |
+| Overflow | `overflow` (1 or 2 values), `overflowX`, `overflowY` |
+| Flexbox | `flexDirection`, `flexWrap`, `flexGrow`, `flexShrink`, `flexBasis`, `justifyContent`, `alignContent`, `alignItems`, `alignSelf` |
+| Gaps | `gap` (1 or 2 values), `rowGap`, `columnGap` |
+| Color | `color`, `backgroundColor` |
+| Text | `fontFamily` (several families), `fontSize`, `fontWeight`, `lineHeight` (number or length), `textAlign`, `textDecoration`, `textTransform`, `whiteSpace` |
+| Border | `border(width, style, color)`, `border(style)`; `borderTop`, `borderRight`, `borderBottom`, `borderLeft` in the same two forms; `borderWidth`, `borderStyle`, `borderColor` (1, 2 or 4 values); the longhands such as `borderTopWidth` |
+| Radius | `borderRadius` (1, 2 or 4 values), `borderTopLeftRadius`, `borderTopRightRadius`, `borderBottomRightRadius`, `borderBottomLeftRadius` |
+
+## Keywords
+
+| Enum | Constants |
+| --- | --- |
+| `Display` | `BLOCK`, `INLINE`, `INLINE_BLOCK`, `FLEX`, `GRID`, `NONE` |
+| `Position` | `STATIC`, `RELATIVE`, `ABSOLUTE`, `FIXED`, `STICKY` |
+| `BoxSizing` | `CONTENT_BOX`, `BORDER_BOX` |
+| `Overflow` | `VISIBLE`, `HIDDEN`, `CLIP`, `SCROLL`, `AUTO` |
+| `FlexDirection` | `ROW`, `ROW_REVERSE`, `COLUMN`, `COLUMN_REVERSE` |
+| `FlexWrap` | `NOWRAP`, `WRAP`, `WRAP_REVERSE` |
+| `JustifyContent` | `NORMAL`, `LEFT`, `RIGHT`, `START`, `END`, `FLEX_START`, `FLEX_END`, `CENTER`, `SPACE_BETWEEN`, `SPACE_AROUND`, `SPACE_EVENLY`, `STRETCH` |
+| `AlignContent` | `NORMAL`, `BASELINE`, `START`, `END`, `FLEX_START`, `FLEX_END`, `CENTER`, `SPACE_BETWEEN`, `SPACE_AROUND`, `SPACE_EVENLY`, `STRETCH` |
+| `AlignItems` | `NORMAL`, `START`, `END`, `FLEX_START`, `FLEX_END`, `CENTER`, `BASELINE`, `STRETCH` |
+| `AlignSelf` | `AUTO` and the constants of `AlignItems` |
+| `FontWeight` | `NORMAL`, `BOLD`, `LIGHT` (300), `SEMI_BOLD` (600) |
+| `TextAlign` | `LEFT`, `RIGHT`, `CENTER`, `JUSTIFY`, `START`, `END` |
+| `TextDecoration` | `NONE`, `UNDERLINE`, `OVERLINE`, `LINE_THROUGH` |
+| `TextTransform` | `NONE`, `CAPITALIZE`, `UPPERCASE`, `LOWERCASE` |
+| `WhiteSpace` | `NORMAL`, `NOWRAP`, `PRE`, `PRE_WRAP`, `PRE_LINE`, `BREAK_SPACES` |
+| `BorderStyle` | `NONE`, `HIDDEN`, `SOLID`, `DASHED`, `DOTTED`, `DOUBLE`, `GROOVE`, `RIDGE`, `INSET`, `OUTSET` |
+| `Cursor` | `AUTO`, `DEFAULT`, `NONE`, `POINTER`, `TEXT`, `MOVE`, `WAIT`, `HELP`, `CROSSHAIR`, `NOT_ALLOWED`, `GRAB`, `GRABBING` |
+| `Visibility` | `VISIBLE`, `HIDDEN`, `COLLAPSE` |
+| `NamedColor` | `BLACK`, `WHITE`, `RED`, `GREEN`, `BLUE`, `ALICE_BLUE`, `REBECCA_PURPLE` |
+
+Each keyword enum, except `NamedColor` and `GenericFamily`, also has the constants `INHERIT`,
+`INITIAL`, `UNSET` and `REVERT`, for example `Display.INHERIT`.
+
+## States and parts of the element
+
+| Method | CSS |
+| --- | --- |
+| `hover(style)` | `:hover` |
+| `focus(style)` | `:focus` |
+| `focusVisible(style)` | `:focus-visible` |
+| `focusWithin(style)` | `:focus-within` |
+| `active(style)` | `:active` |
+| `disabled(style)` | `:disabled` |
+| `checked(style)` | `:checked` |
+| `visited(style)` | `:visited` |
+| `firstChild(style)` | `:first-child` |
+| `lastChild(style)` | `:last-child` |
+| `placeholder(style)` | `::placeholder` |
+| `selection(style)` | `::selection` |
+| `before(style)` | `::before` (needs `content`) |
+| `after(style)` | `::after` (needs `content`) |
+
+## Operations
+
+| Method | What it does |
+| --- | --- |
+| `when(condition, style)` | Adds the declarations while the condition is `true`. |
+| `when(condition, then, otherwise)` | Chooses one of two sets of declarations. |
+| `match(value, m -> m.on(...).otherwise(...))` | Chooses a set by an enum value. `on` takes one, two or three constants. |
+| `include(style, ...)` | Copies the declarations of other style fields. |
+| `group(group)` | Marks the element as a group for its descendants. |
+| `groupHover(group, style)` | Applies the style while the group is hovered. |
+| `groupFocusWithin(group, style)` | Applies the style while the group has the focus inside. |
+| `custom(property, value)` | Writes any property. The name is a constant string. |

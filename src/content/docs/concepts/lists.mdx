@@ -1,0 +1,209 @@
+---
+title: Lists
+description: Show a list, let each row change its own item, and filter or sort what the user sees.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Most pages show a list of something: tasks, orders, messages. Obsession has one type for this,
+`ReactiveList`. You keep it in a `@State` field, show it with `each(...)`, and let each row change
+its own item. The browser then updates only the rows that changed.
+
+```java
+public record Task(int id, String title, boolean done) { }
+
+@State ReactiveList<Task> tasks = ReactiveList.of(
+        new Task(1, "Read the docs", true),
+        new Task(2, "Build a page", false)
+);
+
+@Override
+public ReactiveView render() {
+    return ul(tasks.each(Task::id, TaskRow::new));
+}
+```
+
+`ReactiveList` is a `java.util.List`, so a loader can fill it from any collection with
+`ReactiveList.copyOf(...)`. Its other methods are special: the processor reads them and translates
+them into list operations of the browser.
+
+## Show a list with each
+
+`each(key, row)` makes one row for each item. The first argument is the **key** of the item. With
+the key, the browser knows which row belongs to which item. When an item moves, its row moves.
+When an item goes away, only its row goes away. The state and the focus of the other rows stay.
+
+The key must be a component of the record of the item, written as `Task::id` or `t -> t.id()`, and
+its type must be a `String` or a primitive. The browser reads the key by the name of the field and
+writes it as text, so a computed key or a key of another type cannot give the same result on the
+server and in the browser.
+
+The second argument makes the row. It is a component whose constructor takes a `Ref`, written as
+`TaskRow::new`, or a lambda that returns one element or one component:
+
+```java
+tasks.each(Task::id, task -> li(Text.of(task.get().title())))
+```
+
+A row must have exactly one root, because the page marks each row by its root. When you need two
+elements in a row, wrap them in one element.
+
+A list of strings or numbers has no record to take a key from. For such a list, call `each` without
+a key. The item itself then is the key:
+
+```java
+names.each(name -> li(Text.of(name.get())))
+```
+
+## A row works with a Ref
+
+A row does not get a copy of its item. It gets a `Ref<T>`, a reference to the place of the item in
+the list. This difference is important. A copy cannot change the list. A reference can.
+
+```java
+public class TaskRow implements ReactiveComponent {
+
+    Ref<Task> task;
+
+    public TaskRow(Ref<Task> task) {
+        this.task = task;
+    }
+
+    @Override
+    public ReactiveView render() {
+        return li(
+                input(it -> it
+                        .type("checkbox")
+                        .checked(task.get().done())
+                        .onClick(() -> task.set(Task::done, !task.get().done()))),
+                span(Text.of(task.get().title())),
+                button(it -> it.onClick(() -> task.remove()), Text.of("Delete"))
+        );
+    }
+}
+```
+
+To read the item, call `task.get()`. A row can also read its position: `index()` gives its index in
+what the user sees, and `isFirst()` and `isLast()` tell if it is at an edge. Use them, for example,
+to number the rows or to hide the "Move up" button of the first row.
+
+A `Ref` cannot be a value by itself. You cannot keep `task` in a local variable, compare it, or
+put it into text. You read it with one of its methods, or you pass it to a component whose
+constructor takes a `Ref`.
+
+## Change an item from its row
+
+The list belongs to the component that keeps it in a `@State` field. But a row can change its own
+item through its `Ref`, in an event handler. There are four actions.
+
+`set(field, value)` gives a new value to one component of the record. Write the field as
+`Task::done` or `t -> t.done()`. The browser sends the change by the name of the field, so the
+compiler checks that the field exists and that the value has its type. This check is necessary,
+because `javac` accepts any value here.
+
+```java
+task.set(Task::done, true)
+```
+
+`edit()` starts a chain that changes several components. It ends with `save()`:
+
+```java
+task.edit()
+        .with(Task::title, draft)
+        .with(Task::done, false)
+        .save()
+```
+
+The chain must be one expression that starts at the `Ref`, and `save()` needs at least one
+`with(...)`. If you end the chain with `value()` instead of `save()`, you get the changed record
+without a change of the list. You can then give it to `update(...)`.
+
+`update(value)` replaces the whole item with a new record.
+
+`remove()` takes the item out of the list. The row then goes away.
+
+These actions change the list of the owner, although the row does not own it. For this reason they
+are permitted only in an event handler, and not in a static component.
+
+## Add an item
+
+Only the component that keeps the list in a `@State` field can add to it, with `add(...)` in a
+handler:
+
+```java
+@State ReactiveList<Task> tasks = ReactiveList.of();
+@State int nextId = 1;
+
+void add() {
+    tasks.add(new Task(nextId++, title, false));
+}
+```
+
+A child that must add an item, for example a form, calls a callback of the owner. The tutorial
+step [Add a task](/guides/todo/#add-a-task) shows this pattern. To replace the whole list, assign
+a new list to the field, for example `tasks = ReactiveList.of();`.
+
+## Filter and sort what the user sees
+
+The view can show a part of the list or another order. `where(...)` keeps the items that match a
+condition, `sortedBy(...)` sorts them by one component of the record, and `reversed()` reverses
+the order. You can chain them:
+
+```java
+var shown = tasks
+        .where(t -> showAll || !t.done())
+        .sortedBy(Task::title);
+
+return ul(shown.each(Task::id, TaskRow::new));
+```
+
+These methods do not change the list. They describe how the list is shown, and the browser
+computes the result again when the list or a value in the condition changes. In the example, a
+click that changes `showAll` changes what the user sees, but `tasks` still has all its items. A row
+in the filtered view still changes its item in the original list through its `Ref`.
+
+A few rules follow from the fact that the browser runs these steps. The condition of `where` is a
+lambda with one parameter and one expression. `sortedBy` takes one component of the record, and its
+type must sort in the same way in Java and in JavaScript: a `String`, a primitive or its wrapper, a
+local date or time, or an `Instant`. A `null` value goes to the end.
+
+## Read the size
+
+`size()`, `isEmpty()` and `count(condition)` read the list in the view. They change with the list:
+
+```java
+footer(Text.of(tasks.count(t -> !t.done()) + " left"))
+```
+
+To show a view when nothing is in the list, put `empty(...)` directly after `each(...)`:
+
+```java
+ul(
+        shown.each(Task::id, TaskRow::new)
+                .empty(p(Text.of("Nothing to do.")))
+)
+```
+
+## Lists in child components
+
+A parent can give a list to a child as a prop. The child can show it, filter it and read its size,
+but it cannot add to it. When the child must change the list, give it a callback. Each row of the
+child can still change its own item through its `Ref`.
+
+<Aside type="note">
+A component that is a row of a list cannot have a loader. The browser creates rows when items
+appear, and a loader runs only on the server. Load the data in the page and give it to the rows.
+</Aside>
+
+## Errors you can meet
+
+| Error | What it means |
+| --- | --- |
+| `OBS-VIEW-EACH-KEY-UNSUPPORTED` | The key is not a component of the record. |
+| `OBS-VIEW-EACH-KEY-TYPE` | The key is not a `String` or a primitive. |
+| `OBS-VIEW-EACH-ROOT-UNSUPPORTED` | A row has more than one root. |
+| `OBS-VALUE-LIST-ACTION-NOT-STATE` | The component adds to a list that it does not keep in a `@State` field. |
+| `OBS-VALUE-LIST-ACTION-OUTSIDE-HANDLER` | `add(...)` is outside an event handler. |
+| `OBS-VALUE-LIST-WITHOUT-OWNER` | A list is made in the view and has no field that keeps it. |
+| `OBS-VALUE-REF-BARE` | A `Ref` is used as a value without `get()` or another method. |
+| `OBS-VALUE-REF-FIELD-TYPE-MISMATCH` | `set(...)` gives a value of the wrong type. |

@@ -1,0 +1,117 @@
+---
+title: Event handlers
+description: How to react to clicks and keys, read the event, and put the logic into methods.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+An event handler is the code that runs when the user does something. It is the only place where a
+component changes its state. You give a handler to an element in its attribute lambda, as a lambda
+or as a reference to a method of the component.
+
+```java
+button(it -> it.onClick(() -> count++), Text.of("+"))
+button(it -> it.onClick(this::reset), Text.of("Reset"))
+```
+
+## Where the handler runs
+
+A handler looks like Java, but it runs in the browser. The processor translates its body into
+JavaScript when it compiles the component. Thus a click does not cause a request to the server,
+and the page reacts at once.
+
+The translation is exact, but it is not unlimited. A handler can contain local variable
+declarations, assignments, `+=` and the other compound assignments, `++` and `--`, `if` and
+`else`, `try`, `catch` and `finally`, `return`, and calls of the methods of the component. It
+cannot contain a loop or a `switch`. It cannot call an arbitrary Java method, because that method
+does not exist in the browser. The exception is a call of a Spring bean: such a call runs on the
+server, and the page [Server handlers](/server/handlers/) describes it.
+
+## Events
+
+Two events are available on every element in this release: `onClick` and `onKeyUp`. A handler can
+take no parameter, or it can take the event:
+
+```java
+input(it -> it
+        .value(title)
+        .onKeyUp(e -> title = e.target.value))
+```
+
+The type of the event follows the element. On `input`, the event is `Event<HTMLInputElement>`,
+and `e.target` has the fields `value`, `defaultValue`, `placeholder` and `textContent`. On other
+elements, `e.target` is an `HTMLElement` with `value` and `textContent`. The field `e.key` gives
+the key of a keyboard event, for example `"Enter"`:
+
+```java
+input(it -> it.onKeyUp(e -> {
+    if (e.key == "Enter") add();
+}))
+```
+
+A handler must take the event of its own element. A handler for an `input` event on a `div` is an
+error, `OBS-STMT-HANDLER-EVENT-OF-ANOTHER-ELEMENT`, because the fields of the event would not exist.
+
+<Aside type="caution" title="Strings and ==">
+In the browser, `==` compares the text of two strings, so `e.key == "Enter"` works in a handler.
+In Java, `==` compares two objects. The view is also evaluated in Java on the server, so do not
+compare strings with `==` in `render()` or in a style: the server and the browser can give
+different results. In the view, compare enums, numbers and booleans.
+</Aside>
+
+## Put the logic into a method
+
+When a handler grows, move it into a method of the component and pass a method reference:
+
+```java
+void add() {
+    if (title == "") return;
+    tasks.add(new Task(nextId, title, false));
+    nextId++;
+    title = "";
+}
+
+@Override
+public ReactiveView render() {
+    return div(
+            input(it -> it.value(title).onKeyUp(e -> title = e.target.value)),
+            button(it -> it.onClick(this::add), Text.of("Add"))
+    );
+}
+```
+
+A handler can also call other methods of the component. The processor does not translate these
+methods into JavaScript functions. It **inlines** them: it copies the body of the method into the
+handler at the place of the call. This decision keeps the generated code small and fast, and it
+explains the rules for such methods. The method must be declared in the same class, because the
+processor reads only that class. It must return `void`, because an inlined body leaves no value. It
+must not be overloaded, because a reference such as `this::add` must name exactly one method. And
+methods must not call each other in a cycle, because the copy would never end.
+
+A method reference also has one more advantage over a lambda: it has a name. With the name, the
+page can show the status of a server call, for example "pending" or "failed". The page
+[Server handlers](/server/handlers/#show-the-status-of-a-call) describes this.
+
+## Handlers in child components
+
+A child component cannot change the state of its parent. It calls a callback that the parent gave,
+and the parent changes its own state in that callback:
+
+```java
+// child
+button(it -> it.onClick(() -> onSelect.accept(item.id())), Text.of("Select"))
+
+// parent
+new Item(item, id -> selected = id)
+```
+
+A child can also get a handler as a prop and put it on its element without a change. The page
+[Components](/concepts/components/#callbacks-tell-the-parent-that-something-happened) shows both
+patterns.
+
+## What happens when a handler fails
+
+When a handler throws an exception in the browser, the runtime writes the error to the browser
+console, and the page continues to work. If the handler was in a `try` with a `catch`, the `catch`
+runs as in Java. The runtime does not undo the assignments that the handler made before the
+exception.

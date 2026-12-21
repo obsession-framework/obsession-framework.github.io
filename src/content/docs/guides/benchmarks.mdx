@@ -1,0 +1,358 @@
+---
+title: Benchmarks
+description: How the render speed and the memory use of Obsession and Thymeleaf were measured, in JMH and inside real Tomcat requests, with all results and the limits of the tests.
+---
+
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+
+The home page says that Obsession renders a page about three times faster than Thymeleaf and
+allocates about thirteen times less memory. A claim like this is only useful when you can see how
+it was made. This page describes the tests completely: the question, the page, the code of both
+sides, the tools, the machine, every number, and what the numbers do not show.
+
+There are two tests. The first is a microbenchmark in JMH: it measures the render alone, and the
+home page takes its numbers from it. The second sends real HTTP requests to a Spring Boot
+application on Tomcat, to show how much of the difference stays in a real request.
+
+## The question
+
+The test measures one thing: **the server-side cost to turn a page with its data into HTML bytes.**
+It starts when the data is in memory and it ends when the last byte is written into an output
+stream. The network, the servlet container, the database and the browser are not part of it. The
+section [Inside a real request](#inside-a-real-request) adds Tomcat and HTTP to the picture.
+
+We chose this question because it is the part of a request that a template engine controls. It is
+also the part that grows with the size of the page: a page with 3,000 rows costs the engine 300
+times more than a page with 10 rows, but the network round trip stays almost the same.
+
+## The page
+
+Both engines render the same task board: a heading and a list. Each row has a checkbox, a title
+and a "Delete" button. This is a common shape for a real page, with a mix of static markup,
+attributes, text and repetition.
+
+<Tabs>
+<TabItem label="Obsession">
+
+```java
+public record Task(int id, String title, boolean done) { }
+
+@Page(path = "/board")
+public class Board implements ReactiveComponent {
+
+    @State ReactiveList<Task> tasks;
+
+    @Override
+    public ReactiveView render() {
+        return div(
+                h1(Text.of("Tasks")),
+                ul(tasks.each(Task::id, TaskRow::new))
+        );
+    }
+}
+
+public class TaskRow implements ReactiveComponent {
+
+    Ref<Task> task;
+
+    public TaskRow(Ref<Task> task) {
+        this.task = task;
+    }
+
+    @Override
+    public ReactiveView render() {
+        return li(
+                input(it -> it
+                        .type("checkbox")
+                        .checked(task.get().done())
+                        .onClick(() -> task.set(Task::done, !task.get().done()))),
+                span(Text.of(task.get().title())),
+                button(it -> it.onClick(() -> task.remove()), Text.of("Delete"))
+        );
+    }
+}
+```
+
+</TabItem>
+<TabItem label="Thymeleaf">
+
+```html
+<div>
+  <h1>Tasks</h1>
+  <ul>
+    <li th:each="task : ${tasks}">
+      <input type="checkbox" th:checked="${task.done}">
+      <span th:text="${task.title}">title</span>
+      <button>Delete</button>
+    </li>
+  </ul>
+</div>
+```
+
+</TabItem>
+</Tabs>
+
+The data has 10, 300 or 3,000 tasks. Task number `i` has the title
+`"Task number " + i + " <with> \"quotes\" & ünïcode"`, and every third task is done. Each title thus
+contains the characters `<`, `>`, `"` and `&`, which both engines must escape, and letters outside
+ASCII, which both engines must encode as UTF-8. A title without such characters would let an
+engine skip work that a real page needs.
+
+## What each side does
+
+**Obsession** calls the generated page class directly:
+`Board$$Page.render(board, sink, "/_obsession/", codec, NO_DEPENDENCIES)`. This is the same call
+that the Spring module makes for a real request. It writes the full document: the head, the body
+with the hydration markers, and the state block, the JSON that the browser starts from. The codec
+is the Jackson codec of the Spring module.
+
+**Thymeleaf 3.1.7** uses a `SpringTemplateEngine` with a `StringTemplateResolver`. The resolver
+is cacheable, so Thymeleaf parses the template one time, and each measured call only processes the
+cached template. The output goes through an `OutputStreamWriter` in UTF-8. We also tried the
+Thymeleaf configuration with the SpEL compiler on. The times did not change.
+
+Both sides write into the same **counting sink**, an `OutputStream` that keeps the number of bytes,
+the number of write calls, the largest write and a checksum of the content. The sink keeps the
+cost of the destination equal for both sides, and it gives the statistics in the next sections.
+
+<Aside type="note" title="The two outputs are not equal">
+Obsession writes more bytes than Thymeleaf: at 3,000 rows, 771 KB against 413 KB. The extra bytes
+are the hydration markers and the state block, which the browser needs to take over the page. The
+test does not remove them, because a real Obsession page always contains them. Thus the comparison
+is not in favor of Obsession: it does more work per page.
+</Aside>
+
+## The tool and its settings
+
+The test uses [JMH](https://github.com/openjdk/jmh) 1.37, the standard harness for Java
+microbenchmarks. JMH runs the code in separate JVMs, warms up the JIT compiler before it measures,
+and reports the statistical error. One benchmark method for each engine has these settings:
+
+```java
+@BenchmarkMode(Mode.AverageTime)
+@OutputTimeUnit(TimeUnit.MICROSECONDS)
+@Warmup(iterations = 5, time = 1)
+@Measurement(iterations = 5, time = 1)
+@Fork(value = 2, jvmArgs = {"-Xms2g", "-Xmx2g"})
+@State(Scope.Benchmark)
+public class RenderJmh {
+
+    @Param({"10", "300", "3000"})
+    int rows;
+
+    // setup: build the tasks, the Board object and the Thymeleaf engine one time
+    // obsession(): render the page into a counting sink
+    // thymeleaf(): process the cached template into a counting sink
+}
+```
+
+Each result is thus the average of 10 measured seconds in 2 JVMs, after 10 seconds of warm-up. The
+error after `±` is the 99.9% confidence interval that JMH computes. The heap has a fixed size of
+2 GB, so the JVM does not resize it during the run.
+
+The allocation comes from the JMH GC profiler, `-prof gc`. Its value `gc.alloc.rate.norm` is the
+number of bytes allocated for one call of the benchmark method. This value does not depend on the
+speed of the machine, so it is the most stable number in the test.
+
+The JMH and Thymeleaf JARs were downloaded from Maven Central, and their SHA-1 checksums were
+checked against the published values.
+
+## The machine
+
+| | |
+| --- | --- |
+| CPU | Apple M1: 4 performance cores (Firestorm), 4 efficiency cores (Icestorm) |
+| Operating system | Linux, with the performance power profile |
+| Java | OpenJDK 27.0.1.1 |
+| Libraries | Spring Boot 4.2.0, Jackson 3.1.8, Thymeleaf 3.1.7, JMH 1.37; for the HTTP test also Tomcat 11.0.27 and Spring MVC 7.1.0 |
+| Obsession | v0.3.2 (commit `388a2d7` for JMH, the JitPack release for the HTTP test) |
+| Date | 14 December 2026 (JMH), 21 December 2026 (HTTP) |
+
+## Results
+
+### Time per render
+
+Lower is better.
+
+| Rows | Obsession | Thymeleaf | Ratio |
+| ---: | ---: | ---: | ---: |
+| 10 | 4.229 ± 0.011 µs | 15.564 ± 0.324 µs | 3.7× |
+| 300 | 113.102 ± 1.466 µs | 355.464 ± 2.727 µs | 3.1× |
+| 3,000 | 1,103.816 ± 15.542 µs | 3,639.058 ± 56.252 µs | 3.3× |
+
+The home page shows the row with 300 rows. Both engines scale almost linearly with the number of
+rows: ten times more rows cost about ten times more time. The ratio is largest for the small page.
+The probable reason is a fixed cost of each Thymeleaf call, which is visible only when the page is
+small.
+
+### Memory allocated per render
+
+Lower is better.
+
+| Rows | Obsession | Thymeleaf | Ratio |
+| ---: | ---: | ---: | ---: |
+| 10 | 12,320 B | 67,576 B | 5.5× |
+| 300 | 124,089 B | 1,623,858 B | 13.1× |
+| 3,000 | 1,173,221 B | 16,132,152 B | 13.8× |
+
+Allocation matters for a server under load. Every allocated byte is work for the garbage collector
+later, and this work competes with the requests for the CPU. At 3,000 rows Thymeleaf allocates
+about 16 MB to write a page of 413 KB, which is about 39 bytes of garbage for each byte of output.
+Obsession allocates about 1.5 bytes for each byte of its larger output.
+
+### What was written
+
+These numbers come from the counting sink. They are the same for each call, so they have no error.
+
+| Rows | Obsession bytes | of these, state JSON | Obsession writes | Thymeleaf bytes | Thymeleaf writes |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 2,936 | 883 | 25 | 1,670 | 4 |
+| 300 | 76,328 | 25,257 | 605 | 41,298 | 81 |
+| 3,000 | 771,028 | 257,857 | 6,005 | 413,198 | 808 |
+
+The number of writes is the number of calls on the output stream. Obsession buffers its output and
+makes about two writes for each row. Thymeleaf makes fewer and larger writes. Both numbers are
+small, so the cost of the destination does not decide the result.
+
+## Inside a real request
+
+JMH measures the render alone, into a stream in memory. In a real application the render writes
+into a servlet response, and the request also passes through Tomcat, Spring MVC and the network
+stack. To see how much of the difference stays, we ran a second test on 21 December 2026, on the
+same machine, with the same version, v0.3.2.
+
+The test application is a Spring Boot 4.2.0 application on Tomcat 11.0.27 with Spring MVC 7.1.0.
+It serves the same board, with the same data, from two endpoints. The Obsession endpoint calls the
+generated page class with the servlet response, as the starter does for a real page. The Thymeleaf
+endpoint processes the template into an `OutputStreamWriter` on the servlet response. The template
+has the same document head and script tags as the Obsession page, so the outputs have the sizes of
+the JMH run: 771,061 and 413,207 bytes at 3,000 rows. Each endpoint measures its render with
+`System.nanoTime()`, from the start of the render to the flush of the last byte:
+
+```java
+@GetMapping("/o/{rows}")
+public void obsession(@PathVariable int rows, HttpServletResponse response) throws IOException {
+    var board = board(rows);                       // new Board with ReactiveList.copyOf(tasks)
+    response.setContentType("text/html;charset=UTF-8");
+    long start = System.nanoTime();
+    Board$$Page.render(board, servletPage(response), urls, codec, NO_DEPENDENCIES);
+    record("obsession/" + rows, System.nanoTime() - start);
+}
+
+@GetMapping("/t/{rows}")
+public void thymeleaf(@PathVariable int rows, HttpServletResponse response) throws IOException {
+    var context = new Context(Locale.ROOT, Map.of("tasks", tasks(rows)));
+    response.setContentType("text/html;charset=UTF-8");
+    long start = System.nanoTime();
+    var writer = new OutputStreamWriter(response.getOutputStream(), StandardCharsets.UTF_8);
+    engine.process(TEMPLATE, context, writer);
+    writer.flush();
+    record("thymeleaf/" + rows, System.nanoTime() - start);
+}
+```
+
+A client with `java.net.http` sends the requests one after another over HTTP/1.1 and measures the
+full time of each request. Each size has its own warm-up and measurement: 4,000 + 4,000 requests at
+20 rows, 2,000 + 2,000 at 300 rows, and 400 + 400 at 3,000 rows. The test runs in three rounds, and
+each round changes the order of the engines. The server JVM has a fixed 2 GB heap and runs on the
+four performance cores of the M1 (`taskset -c 4-7`). The client runs on the four efficiency cores.
+Without this division, the scheduler moves the request threads between the two types of cores, and
+the times of single requests have two peaks. The power profile was "performance".
+
+The tables give the median of the three rounds. The three rounds agreed within about 1%, except the
+first round at 20 rows, which was still warming up.
+
+### Time of the render inside the request
+
+| Rows | Obsession | Thymeleaf | Ratio |
+| ---: | ---: | ---: | ---: |
+| 20 | 17.5 µs | 51.1 µs | 2.9× |
+| 300 | 204 µs | 578 µs | 2.8× |
+| 3,000 | 1,991 µs | 5,676 µs | 2.9× |
+
+Inside Tomcat, both renders take more time than in JMH. One reason is the write into a real
+response: a separate endpoint wrote the prepared 771 KB of the Obsession page in 395 µs (median;
+10% of the requests were faster than 369 µs, 10% slower than 479 µs). This explains only a part of
+the difference, and we did not measure the rest in detail. But the ratio stays close to the JMH
+ratio: Obsession renders the page about 2.9 times faster.
+
+### Full time of a request, measured by the client
+
+| Rows | Obsession | Thymeleaf | Ratio |
+| ---: | ---: | ---: | ---: |
+| 20 | 109 µs | 153 µs | 1.4× |
+| 300 | 318 µs | 702 µs | 2.2× |
+| 3,000 | 2,363 µs | 5,923 µs | 2.5× |
+
+This time also contains the work of the client, the HTTP parsing and the dispatch of Spring MVC.
+These costs are the same for both engines. For a small page they are a large part of the request, so
+the ratio is smaller. For a large page the render decides the time.
+
+### Requests per second with four client threads
+
+Each value is the number of requests in 10 seconds, after 5 seconds of warm-up.
+
+| Rows | Obsession | Thymeleaf | Ratio |
+| ---: | ---: | ---: | ---: |
+| 20 | 23,829 | 19,382 | 1.2× |
+| 300 | 9,801 | 3,463 | 2.8× |
+| 3,000 | 1,252 | 314 | 4.0× |
+
+Under load, the allocation also matters. Thymeleaf allocates about 16 MB for each page of 3,000
+rows, so with four parallel requests the garbage collector has more work. This is a probable
+reason why the ratio at 3,000 rows is larger than the ratio of single requests.
+
+## Why Obsession is faster
+
+The reason is the design, not a trick in the test. A template engine must read its template at run
+time: it walks a tree of nodes, evaluates an expression language for each dynamic value, and keeps
+a context of variables. Obsession does all of this at build time. The generated renderer of the
+board is straight Java: it writes prepared byte arrays for the static markup, and between them it
+calls the escape function on `task.title()` and writes `checked` when `task.done()` is true. There
+is nothing left to interpret, so there is little to allocate.
+
+The design alone is not enough, and the history of the project shows it. Version 0.2.1 made 494,739
+writes to render 3,000 rows, one for each small piece of output. The current renderer makes 6,005.
+The page [Rendering and hydration](/architecture/rendering/) describes how the renderer writes its
+output.
+
+## What the numbers do not say
+
+**One machine, one JVM.** Another CPU or another JVM gives other absolute times. Compare the ratios,
+not the microseconds.
+
+**One page.** The board is a typical page, but it is one page. We expect a page with much more
+static text to favor Obsession more, because static text costs it almost nothing. We expect a page
+with a very large state to favor it less, because the state JSON grows with the data. We did not
+measure these cases.
+
+**One computer for client and server.** In the HTTP test the client and the server run on the same
+machine and talk over the loopback interface. A real network adds the same latency to both engines,
+so it makes the ratio of single requests smaller, but it does not change the work of the server.
+
+**Only the server.** The tests do not measure the size of the JavaScript, the hydration in the
+browser, or the time to the first paint. The runtime is about 11 KB with gzip, and it is the same
+for every page.
+
+## Run it yourself
+
+The benchmark code is not part of the Obsession repository yet. Both tests are small, and this page
+gives everything that they contain.
+
+To repeat the JMH test, make a JMH project with the settings, the page and the template on this
+page, and with a counting sink as described above. Run both engines in the same JMH invocation, so
+that they get the same state of the machine.
+
+To repeat the HTTP test, make a Spring Boot application with the board, the two endpoints above, and
+an endpoint that returns the recorded times. Then start the server and the client on separate cores:
+
+```sh
+powerprofilesctl set performance
+taskset -c 4-7 java -Xms2g -Xmx2g -jar http-bench.jar &
+taskset -c 0-3 java -cp client Client http://localhost:18080 results
+```
+
+On a CPU with only one type of core, pin the server and the client to separate halves of the cores.
+For both tests, use the performance power profile, and close other programs when you can. When you
+publish results, give the machine, the JVM, the versions and the spread of each number, as this page
+does.

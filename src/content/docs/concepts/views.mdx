@@ -1,0 +1,138 @@
+---
+title: Views
+description: Elements, attributes, text, conditions and local variables in render().
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+The view is the value that `render()` returns. It is a tree of elements, texts and components. You
+write it as nested method calls, so the shape of the code follows the shape of the HTML.
+
+```java
+return article(
+        h2(Text.of(title)),
+        p(it -> it.cls("summary"), Text.of(summary)),
+        footer(
+                a(it -> it.href("/posts/" + id), Text.of("Read more"))
+        )
+);
+```
+
+## Elements
+
+Each HTML element is a static method of `ReactiveElements`, and most projects import them all
+with `import static ua.danyazero.obsession.api.elements.ReactiveElements.*;`. An element method has
+several forms. You can call it with no arguments, with children, with an attribute lambda, or with
+an attribute lambda and children:
+
+```java
+div()
+div(h1(Text.of("Title")), p(Text.of("Body")))
+div(it -> it.id("main"))
+div(it -> it.id("main"), h1(Text.of("Title")))
+```
+
+Void elements, such as `input`, `img`, `br` and `hr`, cannot have children, so they have only the
+first and the third form. The page [Elements and attributes](/reference/elements/) lists all
+elements.
+
+<Aside type="note">
+The set of elements is closed on purpose. The browser keeps the content of some elements, for
+example `<script>` and `<textarea>`, as plain text. If the render fails inside such an element,
+the server cannot close the markup correctly. For this reason the compiler accepts only the
+elements of `ReactiveElements`, `StaticElements` and `HeadElements`.
+</Aside>
+
+## Attributes and event handlers
+
+The attribute lambda gets a builder, and you call its methods in one chain. Each method gives one
+attribute or one event handler:
+
+```java
+input(it -> it
+        .type("checkbox")
+        .checked(task.done())
+        .disabled(saving)
+        .onClick(() -> done = !done))
+```
+
+The builder is typed for each element. Thus `href` exists only on `a`, `checked` only on `input`,
+and `onClick` gets the right event type. When a value of an attribute reads state, the attribute
+changes with the state. In the example above, the checkbox becomes disabled when `saving` becomes
+`true`.
+
+The lambda is not run, it is read. For this reason it must be one chain of attribute calls,
+without statements and without other calls. A boolean attribute such as `disabled` is present
+when its value is `true` and absent when it is `false`. An attribute with a `null` value is not
+written. A URL attribute, such as `href` or `src`, never gets a `javascript:` URL: the framework
+replaces such a URL with `about:invalid` on the server and in the browser.
+
+## Text
+
+Text is a child of the type `Text`. You make it with `Text.of(...)`, which takes a `String` or an
+`int`:
+
+```java
+span(Text.of("Total: " + total + " items"))
+```
+
+Obsession escapes every text and every attribute value, on the server and in the browser. A title
+such as `<b>Hello</b>` shows as these characters, not as bold text. There is no way to put raw HTML
+into the page, and this is a safety decision.
+
+The browser and the server write a number in the same form. Division of two `int` values gives an
+`int` in the browser too, as in Java. A `double` prints as Java prints it, so `1.0` stays `1.0`
+in the browser.
+
+## Conditions
+
+`render()` has no `if`. To choose a view, use the conditional operator:
+
+```java
+return div(
+        loggedIn ? new UserMenu(name) : a(it -> it.href("/login"), Text.of("Log in")),
+        failed ? p(Text.of("The request failed")) : null
+);
+```
+
+When the condition reads state, the browser changes the view when the state changes. The value
+`null` means "nothing here". Thus `failed ? p(...) : null` shows the paragraph only when `failed`
+is `true`.
+
+A condition between two texts changes only the text. A condition between two views replaces the
+whole branch. In the second case, a component in a branch is created in the browser when its
+branch appears, and its state starts again from its first value.
+
+## Local variables
+
+`render()` can declare local variables before its `return`. Use them to give a name to a value
+that several parts of the view read:
+
+```java
+@Override
+public ReactiveView render() {
+    var shown = tasks.where(t -> showAll || !t.done());
+    var label = shown.size() + " of " + tasks.size();
+
+    return main(
+            ul(shown.each(Task::id, TaskRow::new)),
+            footer(Text.of(label))
+    );
+}
+```
+
+A local variable is not a copy. When it reads state, it becomes a **derived value**: the browser
+computes it one time for each change, and all parts of the view that read it share the result.
+In the example, the list is filtered one time, although the list and the footer both read
+`shown`.
+
+A local variable can keep a value: a primitive, a `String`, an enum, a record or a `ReactiveList`.
+It cannot keep an element or a handler, and it must have a value where you declare it. Its name
+must be different from the names of the fields.
+
+## Values that the view can read
+
+Inside a view you can use literals, `@State` fields, props, local variables, `static final`
+constants, enum constants, the components of a record (`task.title()`), and the operators that
+behave the same in Java and in JavaScript. The page [Java you can write](/reference/java-subset/)
+gives the full list, and the reason for each limit.

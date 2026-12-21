@@ -1,0 +1,531 @@
+---
+import '../styles/fonts.css';
+import '../styles/home.css';
+
+const VERSION = 'v0.3.3';
+const REPO = 'https://github.com/danyazero/obsession';
+const STARTER = 'https://github.com/danyazero/obsession-starter';
+const TODO_DEMO = 'https://github.com/danyazero/obsession-todo';
+const JITPACK = 'https://jitpack.io/#danyazero/obsession';
+const GUIDE = '/guides/todo/';
+const INSTALL = '/start/installation/';
+const DOCS = '/start/introduction/';
+
+/* Architecture, one row each. Every claim is checked against the framework source (runtime-js, generator,
+   runtime-java) and its README. */
+const ADVANTAGES = [
+	{
+		name: 'Reactivity in the browser',
+		text: 'State lives in the page. A click changes the fields it touches, and only the elements that read those fields update. The runtime is about 11 KB with gzip.',
+		instead: ['virtual DOM', 'a round trip per click'],
+	},
+	{
+		name: 'Plain requests to the server',
+		text: 'Only the part of a handler that uses a Spring bean runs on the server, as one HTTP request. The app keeps no open socket and no session for each user, so it scales like any other Spring MVC app.',
+		instead: ['WebSockets', 'server-side sessions'],
+	},
+	{
+		name: 'Precompiled pages',
+		text: '<code>render()</code> becomes Java code that writes prepared HTML bytes straight into the response. Nothing is parsed or looked up by reflection while a request runs.',
+		instead: ['template parsing', 'reflection'],
+	},
+	{
+		name: 'One render per page',
+		text: 'The head goes out first, so the browser fetches the stylesheet and the script while the body is written. Then the browser takes over that HTML; it does not build the page again.',
+		instead: ['client re-render', 'a blank first paint'],
+	},
+];
+
+/* Render benchmark: JMH run of 2026-12-14, commit 388a2d7 (part of v0.3.2), the same page with 300 rows rendered
+   by Obsession and by Thymeleaf 3.1.7: average time and bytes allocated per render. Across 10 to 3000 rows the time
+   ratio was 3.1x to 3.7x and the allocation ratio 5.5x to 13.8x. Source: the "Obsession render benchmarks"
+   artifact, dataset jmhToday. */
+const CHARTS = {
+	time: {
+		title: 'Time to render a page with 300 rows',
+		values: [113.102, 355.464],
+		fmt: (us: number) => `${Math.round(us)} µs`,
+	},
+	alloc: {
+		title: 'Memory allocated to render a page with 300 rows',
+		values: [124089, 1623858],
+		fmt: (b: number) => (b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.round(b / 1e3)} KB`),
+	},
+};
+const ENGINES = ['Obsession', 'Thymeleaf 3.1.7'];
+
+/* Small Java highlighter: one pass, so markup never gets re-matched. */
+const TOKEN =
+	/("[^"]*"|'[^']*')|(@\w+)|\b(public|class|implements|final|void|var|return|new|this|try|catch|int|boolean|true|false|null)\b|\b([A-Z][A-Za-z0-9_]*)\b|\b(\d+(?:\.\d+)?)\b/g;
+const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function java(src: string): string {
+	let out = '';
+	let last = 0;
+	for (const m of src.matchAll(TOKEN)) {
+		out += esc(src.slice(last, m.index));
+		const cls = m[1] ? 's' : m[2] ? 'a' : m[3] ? 'k' : m[4] ? 't' : 'n';
+		out += `<span class="t-${cls}">${esc(m[0])}</span>`;
+		last = (m.index ?? 0) + m[0].length;
+	}
+	return out + esc(src.slice(last));
+}
+
+const FEATURES = [
+	{
+		id: 'state',
+		api: '@State',
+		color: '#c9bbff',
+		instead: ["JavaScript", "DOM updates"],
+		name: 'Reactive state',
+		text: 'Mark a field @State, change it in an event handler, and the browser shows the new value.',
+		anchor: 'add-a-task',
+		code: `@State String title = "";
+
+input(it -> it
+        .value(title)
+        .onKeyUp(e -> title = e.target.value))`,
+	},
+	{
+		id: 'lists',
+		api: 'ReactiveList',
+		color: '#86e3d1',
+		instead: ["th:each", "page reloads"],
+		name: 'Reactive lists',
+		text: 'Filter and sort a list in render(). Only the rows that changed are updated in the browser.',
+		anchor: 'filter-the-tasks',
+		code: `@State ReactiveList<Task> tasks;
+@State boolean showAll = true;
+
+var shown = tasks.where(
+    t -> showAll || !t.done());
+
+ul(shown.each(Task::id, TaskRow::new)
+    .empty(p(Text.of("Nothing to do."))))`,
+	},
+	{
+		id: 'styles',
+		api: 'Style',
+		color: '#ffbfd6',
+		instead: ["stylesheets", "class names"],
+		name: 'Scoped styles',
+		text: 'Write CSS as typed Java calls on the element that needs it. Properties are methods and keywords are enums, so a typo does not compile.',
+		anchor: 'style-it',
+		code: `final Style ROW = s -> s
+        .display(Display.FLEX)
+        .alignItems(AlignItems.CENTER)
+        .gap(px(8));
+
+li(it -> it.style(ROW), ...)`,
+	},
+	{
+		id: 'load',
+		api: '@Load',
+		color: '#a9d0ff',
+		instead: ["@Controller", "Model"],
+		name: 'Server data',
+		text: 'A @Load method fills the state on the server before render. Its parameters are Spring beans.',
+		anchor: 'load-the-tasks-on-the-server',
+		code: `@State ReactiveList<Task> tasks;
+
+@Load
+void load(TaskService service) {
+    tasks = ReactiveList.copyOf(
+        service.findAll());
+}`,
+	},
+	{
+		id: 'handlers',
+		api: 'isPending',
+		color: '#ffd977',
+		instead: ["@RestController", "fetch()", "DTOs"],
+		name: 'Server handlers',
+		text: 'Call your services from an event handler. Only that call goes to the server, and the view can show that it is pending or failed.',
+		anchor: 'save-a-new-task-on-the-server',
+		code: `void add(TaskService service) {
+    var text = title;
+    title = "";
+    tasks.add(service.add(text));
+}
+
+button(it -> it
+        .disabled(isPending(this::add))
+        .onClick(this::add),
+    Text.of("Add"))`,
+	},
+	{
+		id: 'head',
+		api: '@Head',
+		color: '#c6ec8f',
+		instead: ["th:fragment", "head templates"],
+		name: 'Page head',
+		text: 'A @Head method sets the title, the description and the links of the page. It can use the data that a loader filled.',
+		anchor: 'dynamic-page-title',
+		code: `@Head
+HeadView head() {
+    return headOf(
+        title("Todo (" + tasks.size() + ")"));
+}`,
+	},
+];
+
+const MISTAKE = java(`@Load
+List<Task> load(TaskService service) {
+    return service.findAll();
+}`).replace(
+	'<span class="t-t">List</span>&lt;<span class="t-t">Task</span>&gt;',
+	'<mark class="bad"><span class="t-t">List</span>&lt;<span class="t-t">Task</span>&gt;</mark>',
+);
+const GRADLE = `repositories {
+    mavenCentral()
+    maven { url 'https://jitpack.io' }
+}
+
+dependencies {
+    implementation 'com.github.danyazero.obsession:obsession-spring-boot-starter:${VERSION}'
+    annotationProcessor 'com.github.danyazero.obsession:processor:${VERSION}'
+}`;
+const gradleHtml = java(GRADLE).replace(/<span class="t-[ktn]">([^<]*)<\/span>/g, '$1');
+const ARROW = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h11M11 5l5 5-5 5"></path></svg>';
+const COPY_ICON =
+	'<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="6" y="6" width="10" height="11" rx="2"></rect><path d="M4 13V5a2 2 0 0 1 2-2h7"></path></svg>';
+---
+
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="color-scheme" content="dark" />
+		<title>Obsession: full-stack web apps in plain Java</title>
+		<meta
+			name="description"
+			content="Write a web page as a Java class. Obsession compiles it into server-rendered HTML, a small JavaScript module and a stylesheet. No templates, no controllers, no JavaScript."
+		/>
+		<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+		<link rel="preload" href="/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin />
+		<link rel="preload" href="/fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin />
+	</head>
+	<body>
+		<a class="skip" href="#main">Skip to content</a>
+
+		<header class="nav">
+			<div class="wrap nav__inner">
+				<a class="brand" href="/" aria-label="Obsession, home">
+					Obsession
+				</a>
+				<nav class="nav__links" aria-label="Main">
+					<a href={GUIDE}>Guide</a>
+					<a href={DOCS}>Docs</a>
+					<a href="#examples">Examples</a>
+				</nav>
+				<div class="nav__end">
+					<a class="nav__gh" href={REPO} aria-label="Obsession on GitHub">
+						<svg viewBox="0 0 16 16" aria-hidden="true"
+							><path
+								fill="currentColor"
+								d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"
+							></path></svg
+						>
+					</a>
+					<a class="btn btn--accent btn--sm" href={INSTALL}>Get started</a>
+				</div>
+			</div>
+		</header>
+
+		<main id="main">
+			<section class="hero wrap" aria-labelledby="hero-title">
+				<div class="hero__copy">
+					<h1 id="hero-title" class="hero__title">Full-stack web apps<br /> in <em>plain Java</em>.</h1>
+					<p class="hero__deck">
+						Write a page as a Java class. Obsession compiles it into server-rendered HTML, a small JavaScript module and a
+						stylesheet. You write no templates, no controllers and no JavaScript.
+					</p>
+
+					<div class="actions">
+						<a class="btn btn--accent" href={INSTALL}>Get started <Fragment set:html={ARROW} /></a>
+						<a class="btn btn--plain" href={DOCS}>Read the docs</a>
+					</div>
+					<p class="hero__meta">
+						<strong>{VERSION}</strong>, pre-1.0: the API can still change between releases.
+					</p>
+				</div>
+			</section>
+
+			<div class="facts">
+				<ul class="wrap facts__list" role="list" aria-label="Requirements">
+					<li><span>Language</span>Java 21</li>
+					<li><span>Runs on</span>Spring Boot 4.2</li>
+					<li><span>Web stack</span>Spring MVC</li>
+					<li><span>Published on</span><a href={JITPACK}>JitPack</a></li>
+				</ul>
+			</div>
+
+			<section class="section wrap split" aria-labelledby="speed-title">
+				<div class="split__copy">
+					<h2 id="speed-title" class="lead__title"><b>3×</b> faster.<span>Than Thymeleaf.</span></h2>
+					<p>
+						Pages are compiled to Java when you build, so a request only writes prepared HTML. From 10 to 3,000 rows,
+						Obsession rendered the same page 3.1 to 3.7 times faster.
+					</p>
+				</div>
+				<figure class="bench" data-bench aria-labelledby="speed-chart">
+					<p id="speed-chart" class="bench__title">{CHARTS.time.title} <span>lower is better</span></p>
+					{
+						CHARTS.time.values.map((v, k) => {
+							const max = Math.max(...CHARTS.time.values);
+							return (
+								<div
+									class:list={['bench__line', k === 0 ? 'is-ours' : 'is-theirs']}
+									style={`--w: ${((v / max) * 100).toFixed(1)}%; --d: ${(0.3 + (v / max) * 1.2).toFixed(2)}s`}
+								>
+									<p class="bench__head">
+										<span>{ENGINES[k]}</span>
+										<span class="bench__value">{CHARTS.time.fmt(v)}</span>
+									</p>
+									<span class="bench__bar" />
+								</div>
+							);
+						})
+					}
+					<a class="bench__more" href="/guides/benchmarks/">How it was measured <Fragment set:html={ARROW} /></a>
+				</figure>
+			</section>
+
+			<section class="section wrap split" aria-labelledby="memory-title">
+				<div class="split__copy">
+					<h2 id="memory-title" class="lead__title"><b>13×</b> less memory.<span>For the same page.</span></h2>
+					<p>
+						Each render allocates less, so the garbage collector has less to clean up when traffic grows. From 300 rows up,
+						Obsession allocated 13 times less than Thymeleaf; at 10 rows, 5.5 times less.
+					</p>
+				</div>
+				<figure class="bench" data-bench aria-labelledby="memory-chart">
+					<p id="memory-chart" class="bench__title">{CHARTS.alloc.title} <span>lower is better</span></p>
+					{
+						CHARTS.alloc.values.map((v, k) => {
+							const max = Math.max(...CHARTS.alloc.values);
+							return (
+								<div
+									class:list={['bench__line', k === 0 ? 'is-ours' : 'is-theirs']}
+									style={`--w: ${((v / max) * 100).toFixed(1)}%; --d: ${(0.3 + (v / max) * 1.2).toFixed(2)}s`}
+								>
+									<p class="bench__head">
+										<span>{ENGINES[k]}</span>
+										<span class="bench__value">{CHARTS.alloc.fmt(v)}</span>
+									</p>
+									<span class="bench__bar" />
+								</div>
+							);
+						})
+					}
+					<a class="bench__more" href="/guides/benchmarks/">How it was measured <Fragment set:html={ARROW} /></a>
+				</figure>
+			</section>
+
+			<section class="section wrap" aria-labelledby="features-title">
+				<header class="lead">
+					<h2 id="features-title" class="lead__title">One class per component.<span>Everything in it is Java.</span></h2>
+				</header>
+
+				<div class="features">
+					<nav class="features__nav" aria-label="Features">
+						<ul role="list">
+							{FEATURES.map((f, i) => <li><a href={`#f-${f.id}`} aria-current={i === 0 ? 'true' : undefined}>{f.name}</a></li>)}
+						</ul>
+					</nav>
+					<div class="features__cards">
+						{
+							FEATURES.map((f) => (
+								<article class="card" id={`f-${f.id}`} aria-labelledby={`f-${f.id}-title`} style={`--card: ${f.color}`}>
+									<div class="card__body">
+										<h3 class="card__title" id={`f-${f.id}-title`}>
+											<code>{f.api}</code>
+											<span>{f.name}</span>
+										</h3>
+										<p class="card__text">{f.text}</p>
+										<p class="card__instead">
+											<span>Instead of</span>
+											{f.instead.map((x) => <s>{x}</s>)}
+										</p>
+										<a class="card__link" href={`${GUIDE}#${f.anchor}`}>
+											In the guide <Fragment set:html={ARROW} />
+										</a>
+									</div>
+									<div class="card__code">
+										<pre class="code" tabindex="0"><code set:html={java(f.code)} /></pre>
+									</div>
+								</article>
+							))
+						}
+					</div>
+				</div>
+			</section>
+
+			<section class="section wrap mistakes" aria-labelledby="refused-title">
+				<div class="mistakes__copy">
+					<h2 id="refused-title" class="lead__title">Mistakes fail the build.<span>Not the page.</span></h2>
+					<p>
+						Obsession checks every page while your project builds. When something is wrong, the build stops, and the
+						error says what to change.
+					</p>
+				</div>
+				<figure class="oops">
+					<pre class="code" tabindex="0" aria-label="TodoPage.java"><code set:html={MISTAKE} /></pre>
+					<figcaption class="oops__error">
+						<span class="oops__code">error: OBS-COMPONENT-LOADER-NOT-VOID</span>
+						Loader 'load' returns a value. Make the method void and assign the data to a field.
+					</figcaption>
+				</figure>
+			</section>
+
+			<section class="section wrap" aria-labelledby="fast-title">
+				<div class="lead">
+					<h2 id="fast-title" class="lead__title">Fast by design.<span>Less work on each request.</span></h2>
+				</div>
+				<ul class="why">
+					{
+						ADVANTAGES.map((a) => (
+							<li class="why__row">
+								<h3 class="why__name">{a.name}</h3>
+								<p class="why__text" set:html={a.text} />
+								<p class="why__instead">
+									<span>Instead of</span>
+									{a.instead.map((x) => <s>{x}</s>)}
+								</p>
+							</li>
+						))
+					}
+				</ul>
+			</section>
+
+			<section class="section wrap" id="install" aria-labelledby="install-title">
+				<header class="lead">
+					<h2 id="install-title" class="lead__title">Add it to your project.<span>Two dependencies.</span></h2>
+					<p class="lead__text">
+						<strong>Obsession is pre-1.0.</strong> The API can change between releases. Pin the version, and read the
+						release notes before you upgrade.
+					</p>
+				</header>
+				<div class="window">
+					<div class="window__head">
+						<p class="window__file">build.gradle</p>
+						<button type="button" class="copy copy--light" data-copy="gradle" aria-label="Copy the build.gradle snippet">
+							<Fragment set:html={COPY_ICON} />
+						</button>
+					</div>
+					<pre class="code" id="gradle" tabindex="0"><code set:html={gradleHtml} /></pre>
+				</div>
+				<dl class="deps">
+					<div>
+						<dt><code>obsession-spring-boot-starter</code></dt>
+						<dd>Serves the pages and includes the browser runtime.</dd>
+					</div>
+					<div>
+						<dt><code>processor</code></dt>
+						<dd>Compiles the pages when you build. Without it the app starts, but has no pages.</dd>
+					</div>
+				</dl>
+			</section>
+
+			<section class="section wrap" id="examples" aria-labelledby="examples-title">
+				<header class="lead">
+					<h2 id="examples-title" class="lead__title">Start from working code.<span>Clone, then run.</span></h2>
+					<p class="lead__text">Two small projects. Each one runs with <code>./gradlew bootRun</code>.</p>
+				</header>
+				<div class="repos">
+					<a class="repo" href={STARTER}>
+						<span class="repo__name">obsession-starter</span>
+						<span class="repo__text">
+							The smallest Obsession application: a counter on one page. It shows @State, styles that change with the state,
+							a component that takes other elements as its content, and a head with a web font.
+						</span>
+						<span class="repo__more">Clone the starter <Fragment set:html={ARROW} /></span>
+					</a>
+					<a class="repo" href={TODO_DEMO}>
+						<span class="repo__name">obsession-todo</span>
+						<span class="repo__text">
+							A todo list. It shows a ReactiveList in a @State field, a row that changes and removes its own task, a child
+							that sends a new task to its parent, and a view for an empty list.
+						</span>
+						<span class="repo__more">See the todo app <Fragment set:html={ARROW} /></span>
+					</a>
+				</div>
+			</section>
+
+			<section class="cta" aria-labelledby="cta-title">
+				<div class="wrap cta__inner">
+					<h2 id="cta-title">Build a todo app in ten short steps.</h2>
+					<p>The guide starts from an empty Spring Boot application and ends with tasks saved on the server.</p>
+					<a class="btn btn--accent" href={GUIDE}>Start the guide <Fragment set:html={ARROW} /></a>
+				</div>
+			</section>
+		</main>
+
+		<footer class="footer">
+			<div class="wrap footer__inner">
+				<span class="footer__brand">Obsession</span>
+				<nav aria-label="Footer">
+					<a href={DOCS}>Docs</a>
+					<a href={GUIDE}>Guide</a>
+					<a href={REPO}>GitHub</a>
+					<a href={STARTER}>obsession-starter</a>
+					<a href={TODO_DEMO}>obsession-todo</a>
+					<a href={JITPACK}>JitPack</a>
+				</nav>
+				<span class="footer__note">{VERSION}, pre-1.0</span>
+			</div>
+		</footer>
+
+		<script>
+			/* Feature list: mark the card in view. */
+			const links = Array.from(document.querySelectorAll<HTMLAnchorElement>('.features__nav a'));
+			const spy = new IntersectionObserver(
+				(entries) => {
+					for (const entry of entries) {
+						if (!entry.isIntersecting) continue;
+						for (const a of links) {
+							if (a.getAttribute('href') === `#${entry.target.id}`) a.setAttribute('aria-current', 'true');
+							else a.removeAttribute('aria-current');
+						}
+					}
+				},
+				{ rootMargin: '-45% 0px -50% 0px' },
+			);
+			document.querySelectorAll('.card').forEach((card) => spy.observe(card));
+
+			/* Copy buttons. */
+			document.querySelectorAll<HTMLButtonElement>('[data-copy]').forEach((btn) => {
+				const name = btn.getAttribute('aria-label') ?? '';
+				btn.addEventListener('click', async () => {
+					const src = document.getElementById(btn.dataset.copy ?? '');
+					if (!src) return;
+					try {
+						await navigator.clipboard.writeText(src.textContent ?? '');
+						btn.setAttribute('aria-label', 'Copied');
+						btn.classList.add('is-done');
+					} catch {
+						btn.setAttribute('aria-label', 'Copy failed: select the text and press Ctrl+C');
+					}
+					setTimeout(() => {
+						btn.setAttribute('aria-label', name);
+						btn.classList.remove('is-done');
+					}, 2000);
+				});
+			});
+			/* Benchmark bars grow once in view, each at a speed proportional to its value. */
+			document.querySelectorAll<HTMLElement>('[data-bench]').forEach((fig) => {
+				fig.classList.add('is-waiting');
+				const io = new IntersectionObserver(
+					(entries) => {
+						if (entries.some((e) => e.isIntersecting)) {
+							fig.classList.remove('is-waiting');
+							io.disconnect();
+						}
+					},
+					{ threshold: 0.35 },
+				);
+				io.observe(fig);
+			});
+		</script>
+	</body>
+</html>

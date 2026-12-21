@@ -1,0 +1,118 @@
+---
+title: Java you can write
+description: The part of Java that a component may contain, place by place, and the reason for each limit.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Obsession translates a part of each component into JavaScript. That part must mean the same thing
+in Java and in JavaScript, so it can use only a subset of Java. This page gives the subset, place
+by place. Each limit has a reason, and the reason is always one of these three:
+
+1. **The code is not run, it is read.** `render()`, a style and an attribute lambda are compiled,
+   so they cannot contain statements that only make sense when they run.
+2. **The browser has no JVM.** A call of a Java method cannot run in the browser, unless it is a
+   method that Obsession knows and translates.
+3. **The two languages must agree.** An operation that gives a different result in Java and in
+   JavaScript is refused, so that the server and the browser always show the same value.
+
+## Where the limits apply
+
+Not every part of a component is translated. The table shows which parts are, and which are plain
+Java.
+
+| Part of the component | Runs where | Language |
+| --- | --- | --- |
+| `render()`, attribute lambdas, styles | Server and browser | Obsession subset |
+| Initializers of `@State` fields | Server and browser | Literals and constants only |
+| Constructors | Server and browser | Only `this.field = parameter` |
+| Event handlers and the methods they call | Browser | Obsession subset |
+| The part of a handler that uses a Spring bean | Server | Java, with the limits of [server handlers](/server/handlers/#what-the-server-part-can-do) |
+| `@Load` methods | Server | **Any Java** |
+| `@Head` method | Server | Obsession subset |
+
+The most useful line of this table is the loader. When you need a computation that the subset does
+not have, such as a stream, a date format or a regular expression, do it in a loader or in a
+service, and keep the result in state.
+
+## Values
+
+A value in the view, in a style or in a handler can be one of these:
+
+- a literal of type `String`, `int`, `long`, `float`, `double` or `boolean`, or `null`;
+- a `@State` field, a prop, a `@Bound` field or a local variable;
+- a `static final` constant with a compile-time value, and an enum constant;
+- a component of a record, such as `task.title()`;
+- a new record, made with its canonical constructor, such as `new Task(id, title, false)`;
+- a list from `ReactiveList.of(...)`;
+- the methods of `ReactiveList`, `Ref` and `HandlerStatus` that the pages about
+  [lists](/concepts/lists/) and [server handlers](/server/handlers/) describe;
+- the conditional operator `a ? b : c` of any of these.
+
+You cannot call a method of `String`, of a collection, or of your own class in a value. You cannot
+create an object other than a record, because the browser does not run constructors: a record
+becomes a plain JavaScript object with the same fields.
+
+## Operators
+
+These operators are available: `+`, `-`, `*`, `/`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `&&`, `||`, `!`
+and unary `-`. In a handler you can also use `=`, `+=`, `-=`, `*=`, `/=`, `++` and `--`.
+
+The bitwise and shift operators are not available, because JavaScript converts their operands to
+32-bit integers, and the result for a `long` would differ from Java. The remainder operator `%` is
+not available in this release.
+
+Some operators need care to give the Java result in JavaScript, and Obsession handles them for you.
+The division of two integers truncates, as in Java: `7 / 2` is `3` in the browser too. A `double`
+prints as in Java, so `1.0` does not become `1`. String concatenation with `+` works as in Java.
+
+`==` on strings compares the text in the browser and the object in Java. Avoid it in the view and in
+styles, which also run in Java on the server. See the note on the page
+[Event handlers](/concepts/handlers/#events).
+
+## Statements in render()
+
+`render()` can contain local variable declarations, and then one `return` of a view. A local
+variable must have a value, its name must not be the name of a field, and its type must be a
+primitive, a `String`, an enum, a record or a `ReactiveList`. The view can be an element, a
+component, `Text.of(...)`, a list with `each(...)`, a content prop, or a conditional operator of
+these. `null` in a branch means "nothing".
+
+## Statements in a handler
+
+A handler can contain these statements:
+
+- local variable declarations;
+- assignments, compound assignments, `++` and `--`;
+- calls of methods of the component, of callbacks, of `ReactiveList.add`, of the actions of a `Ref`
+  and of `clearError`;
+- calls that use a Spring bean (they run on the server);
+- `if` and `else`;
+- `try`, `catch` and `finally`;
+- `return`.
+
+Loops, `switch`, `throw`, `synchronized` and labels are not available. The parameter of a `catch`
+clause permits only `getMessage()` and `details()`.
+
+A method that a handler calls must be declared in the component, must return `void`, must not be
+overloaded and must not be a loader. The processor copies its body into the handler, so methods
+cannot call each other in a cycle.
+
+## Styles
+
+A style is a lambda with one chain of declarations, such as `s -> s.color(...).padding(...)`. The
+values of the declarations follow the rules for values above. A style can read state and props, and
+`when(...)` and `match(...)` can depend on them. `include(...)` takes a `final` field of the
+component or a `static final` field. `custom(...)` takes a constant name.
+
+## Attribute lambdas
+
+An attribute lambda is one chain of the attribute methods of the element, such as
+`it -> it.cls("card").onClick(this::save)`. It cannot contain statements. The values of the
+attributes follow the rules for values above.
+
+<Aside type="tip">
+When the compiler refuses your code, read the whole message. It names the rule, gives the reason
+and shows a form that the compiler accepts. The page [Compiler errors](/reference/diagnostics/)
+lists all messages.
+</Aside>
