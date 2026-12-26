@@ -64,8 +64,8 @@ signals. When a field changes, only the elements that read it change. There is n
 no comparison of trees.
 
 This decision has a price, and you must know it from the start. The processor must understand
-your code, so a component can contain only a part of Java. You cannot call any method in
-`render()`, because the browser cannot run a Java method. When you write something that cannot
+your code, so a component can contain only a part of Java. In `render()` you can call
+only the methods that Obsession translates, because the browser cannot run a Java method. When you write something that cannot
 work in the browser, the build fails, and the error tells you what to write instead:
 
 ```text
@@ -124,7 +124,7 @@ Spring WebFlux is not supported.
 
 <Aside type="caution" title="Pre-1.0 software">
 Obsession is before version 1.0, and its API can change between releases. This documentation
-describes **v0.3.3**.
+describes **v0.3.4**.
 </Aside>
 
 ## Where to go next

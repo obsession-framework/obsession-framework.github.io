@@ -6,7 +6,8 @@ description: What the user sees when a render, a loader or a handler fails, and 
 import { Aside } from '@astrojs/starlight/components';
 
 Obsession moves many errors to the build: code that cannot work in the browser does not compile.
-But some errors can only occur at run time. A database is down, a loader throws, a value is `null`.
+But some errors can only occur at run time. A database is down, a loader throws, a value is `null`, a
+number is divided by zero.
 This page describes what the framework does in these cases. The design has one goal: the user
 always sees a complete, valid page, and you always find the cause in the log.
 
@@ -69,7 +70,9 @@ metrics and traces of the request.
 ## A failure in the browser
 
 When a handler that runs in the browser throws an exception and no `catch` catches it, the runtime
-writes the error to the console. The rest of the page continues to work.
+writes the error to the console. The rest of the page continues to work. The code in the browser throws
+the exceptions of Java, such as `NullPointerException` and `ArithmeticException`, in the same cases as the
+server. The page [Event handlers](/concepts/handlers/#what-happens-when-a-handler-fails) lists them.
 
 When the runtime cannot connect a component to its HTML, for example because a proxy changed the
 markup, it leaves this component as static HTML and writes the problem to the console. The text

@@ -57,34 +57,34 @@ here):
 ```html
 <!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Counter</title>
 <meta name="o:actions" content="/_obsession/actions">
-<link rel="modulepreload" href="/_obsession/oqyoal.d979c3d1.js">
-<link rel="modulepreload" href="/_obsession/runtime.ba4d40b6.js">
+<link rel="modulepreload" href="/_obsession/oylpf5.faa0c77b.js">
+<link rel="modulepreload" href="/_obsession/runtime.7fe7d122.js">
 </head><body>
-<!--$oqyoal id=0 ref=0--><button o:id="0">Count: 3</button><!--/-->
+<!--$oylpf5 id=0 ref=0--><button o:id="0">Count: 3</button><!--/-->
 <script type="application/json" id="o:state">{"0":{"s":{"count":3}}}</script>
-<script type="module" src="/_obsession/oqyoal.d979c3d1.js"></script>
+<script type="module" src="/_obsession/oylpf5.faa0c77b.js"></script>
 </body></html>
 ```
 
 The button is real HTML with the real text, so the browser shows it before any script runs. Around
-the button there are two comments. They mark the borders of the component, and `oqyoal` is a short
+the button there are two comments. They mark the borders of the component, and `oylpf5` is a short
 hash of the name of the class. The attribute `o:id="0"` marks the button as an element that the
 script must find. The JSON in `o:state` holds the value of `count`. With it, the browser starts
 from the same state as the server, and does not ask the server again.
 
 ## What the browser runs
 
-The bundle `oqyoal.d979c3d1.js` is the part of the page that runs in the browser. The processor
+The bundle `oylpf5.faa0c77b.js` is the part of the page that runs in the browser. The processor
 wrote it from the same `render()`:
 
 ```js
-const U_oqyoal = (u, p, s) => {
+const U_oylpf5 = (u, p, s) => {
   const $count = signal(s.count);
   const e0 = u.el[0];
   u.listen(e0, "click", () => {
     startBatch();
     try {
-      $count($count() + 1);
+      $count(($count() + 1) | 0);
     } finally {
       endBatch();
     }
@@ -94,9 +94,10 @@ const U_oqyoal = (u, p, s) => {
 ```
 
 Read it line by line, and you see your component again. `count` became a **signal**, a value that
-remembers who reads it. The handler `count++` became `$count($count() + 1)`. The text
-`"Count: " + count` became an effect: a small function that runs again each time `$count` changes,
-and that writes only the text of this one button.
+remembers who reads it. The handler `count++` became `$count(($count() + 1) | 0)`. The `| 0` keeps
+the result in the range of an `int`, so the number overflows as in Java. The text `"Count: " +
+count` became an effect: a small function that runs again each time `$count` changes, and that
+writes only the text of this one button.
 
 This is the core of Obsession. `render()` never runs again in the browser. The compiler found out
 at build time which parts of the view depend on which state, and it connected exactly these parts.

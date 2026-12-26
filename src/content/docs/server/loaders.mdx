@@ -38,8 +38,11 @@ the server. You can use any Java and any library in it, and you can throw any ex
 The rules for a loader are about its shape, not about its body. It returns `void`, because the
 renderer does not use a return value: the result is the state that the loader writes. It is not
 `static`, because it fills the fields of the instance. It is not `private`, because the renderer is
-another class in the same package and calls it directly. It is not overloaded, and it is declared
-in the component itself, not in a superclass.
+another class in the same package and calls it directly. It is not overloaded.
+
+Give a value to each list that the view shows, in its declaration or in a loader. A `ReactiveList` field
+without a value is `null`, and the render then fails. `ReactiveList.copyOf(...)` accepts `null` and makes an empty list from
+it, but it throws a `NullPointerException` when one of the items is `null`.
 
 ## Parameters are Spring beans
 

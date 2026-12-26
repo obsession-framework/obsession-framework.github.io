@@ -328,7 +328,7 @@ Solid, compact, confident.
 - Focus on everything: 2px Ink Violet outline, 3px offset.
 
 ### Navigation
-A 64px sticky bar with a hairline bottom and blurred translucent ground. Left: the 28px mark and the 18px/700 wordmark. Then muted 15px links with 8px-radius hover chips. Right: the version badge (mono 12px, pill, Hairline Strong border, muted, reading "v0.3.2 · pre-1.0") and a GitHub link with its icon.
+A 64px sticky bar with a hairline bottom and blurred translucent ground. Left: the 28px mark and the 18px/700 wordmark. Then muted 15px links with 8px-radius hover chips. Right: the version badge (mono 12px, pill, Hairline Strong border, muted, reading "v0.3.4 · pre-1.0") and a GitHub link with its icon.
 
 ### Install line
 A single-row Panel bar (12px radius, hairline) holding a faint mono `gradle` prompt, the dependency string in mono 13px scrolling horizontally without a scrollbar, and the copy button. A faint 14px requirements line sits under it.

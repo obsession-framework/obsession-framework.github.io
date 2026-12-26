@@ -88,7 +88,8 @@ total = service.count();        // correct: the browser writes the value that th
 total += service.count();       // correct
 ```
 
-It cannot change a list or a row, because the server changes only a copy. Change the list in the
+It cannot change a list or a row with the methods of `ReactiveList` or `Ref`, because the server changes
+only a copy. Change the list in the
 browser with the value from the server: `tasks.add(service.create(title))`.
 
 Because the server part has no component, it cannot use `this` or call a method of the component.
@@ -141,6 +142,9 @@ public ReactiveView render() {
 is `true` when the last call failed, and `errorOf(this::add)` gives the message of the exception.
 When a new call starts, the error goes away. A `catch` clause does not hide the error from the
 status: the handler can put the text back and the page can still show why.
+
+The status also records an exception that the browser part of the handler throws and does not catch, for
+example a division by zero with the value from the server.
 
 The other status functions are `failedWith(this::add, LimitException.class)`, which is `true` when
 the last call failed with that type of exception, `detailsOf(this::add, Type.class)`, described

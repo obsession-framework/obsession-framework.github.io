@@ -23,9 +23,13 @@ and the page reacts at once.
 The translation is exact, but it is not unlimited. A handler can contain local variable
 declarations, assignments, `+=` and the other compound assignments, `++` and `--`, `if` and
 `else`, `try`, `catch` and `finally`, `return`, and calls of the methods of the component. It
-cannot contain a loop or a `switch`. It cannot call an arbitrary Java method, because that method
-does not exist in the browser. The exception is a call of a Spring bean: such a call runs on the
-server, and the page [Server handlers](/server/handlers/) describes it.
+cannot contain a loop or a `switch`. It can call the methods of `String` and the other methods that
+Obsession [translates](/reference/java-subset/#methods-that-you-can-call), but not an arbitrary Java
+method, because that method does not exist in the browser. The exception is a call of a Spring bean:
+such a call runs on the server, and the page [Server handlers](/server/handlers/) describes it.
+
+The translated code gives the same result as Java. An `int` overflows, the division of two integers
+truncates, and a `null` that needs a value throws a `NullPointerException`.
 
 ## Events
 
@@ -45,7 +49,7 @@ the key of a keyboard event, for example `"Enter"`:
 
 ```java
 input(it -> it.onKeyUp(e -> {
-    if (e.key == "Enter") add();
+    if (e.key.equals("Enter")) add();
 }))
 ```
 
@@ -53,10 +57,10 @@ A handler must take the event of its own element. A handler for an `input` event
 error, `OBS-STMT-HANDLER-EVENT-OF-ANOTHER-ELEMENT`, because the fields of the event would not exist.
 
 <Aside type="caution" title="Strings and ==">
-In the browser, `==` compares the text of two strings, so `e.key == "Enter"` works in a handler.
-In Java, `==` compares two objects. The view is also evaluated in Java on the server, so do not
-compare strings with `==` in `render()` or in a style: the server and the browser can give
-different results. In the view, compare enums, numbers and booleans.
+Compare two strings with `equals`, as in any Java code. In Java, `==` tells if two strings are the same
+object. In the browser, it compares the text. The two results can differ, so the compiler refuses `==`
+between two strings, two wrappers such as `Integer`, or two records, with the error
+`OBS-VALUE-REFERENCE-COMPARISON`. You can use `==` with primitives, with enums and with `null`.
 </Aside>
 
 ## Put the logic into a method
@@ -65,7 +69,7 @@ When a handler grows, move it into a method of the component and pass a method r
 
 ```java
 void add() {
-    if (title == "") return;
+    if (title.isBlank()) return;
     tasks.add(new Task(nextId, title, false));
     nextId++;
     title = "";
@@ -84,13 +88,41 @@ A handler can also call other methods of the component. The processor does not t
 methods into JavaScript functions. It **inlines** them: it copies the body of the method into the
 handler at the place of the call. This decision keeps the generated code small and fast, and it
 explains the rules for such methods. The method must be declared in the same class, because the
-processor reads only that class. It must return `void`, because an inlined body leaves no value. It
-must not be overloaded, because a reference such as `this::add` must name exactly one method. And
-methods must not call each other in a cycle, because the copy would never end.
+processor reads only that class. Methods must not call each other in a cycle, because the copy would
+never end. A method that you call can return a value, for example `total = next();`. A method that you
+give to an event, such as `this::add`, must return `void`, and it must not be overloaded, because the
+reference must name exactly one method.
 
 A method reference also has one more advantage over a lambda: it has a name. With the name, the
 page can show the status of a server call, for example "pending" or "failed". The page
 [Server handlers](/server/handlers/#show-the-status-of-a-call) describes this.
+
+## Choose a handler
+
+The handler of an event can depend on the state. Use the conditional operator, and write `null` for
+"no handler":
+
+```java
+button(it -> it.onClick(editing ? this::save : this::edit), Text.of(editing ? "Save" : "Edit"))
+button(it -> it.onClick(selected ? this::open : null), Text.of("Open"))
+```
+
+Both methods must be of the same kind: two browser handlers, or two server handlers with the same
+beans. For other cases, write one handler with an `if`.
+
+## Refer to an action directly
+
+When a handler does only one action of a list or of a row, you can give a reference to that action.
+A lambda is not necessary:
+
+```java
+button(it -> it.onClick(tasks::clear), Text.of("Delete all"))
+button(it -> it.onClick(task::remove), Text.of("Delete"))
+```
+
+This works for `add` and `clear` of a [list](/concepts/lists/), for `update` and `remove` of a `Ref`,
+and for a callback that the component got from its parent, such as `onClose::run`. For another
+action, write a lambda, for example `() -> tasks.removeIf(Task::done)`.
 
 ## Handlers in child components
 
@@ -115,3 +147,20 @@ When a handler throws an exception in the browser, the runtime writes the error 
 console, and the page continues to work. If the handler was in a `try` with a `catch`, the `catch`
 runs as in Java. The runtime does not undo the assignments that the handler made before the
 exception.
+
+The browser throws the same exceptions as Java for these mistakes, so you can catch them by their
+type:
+
+| Exception | When |
+| --- | --- |
+| `NullPointerException` | A method, a field of a record or a primitive value is read from `null`. |
+| `ArithmeticException` | An integer is divided by zero, with `/` or `%`. |
+| `StringIndexOutOfBoundsException` | `substring(...)` gets an index outside the string. |
+
+```java
+try {
+    average = total / count;
+} catch (ArithmeticException noItems) {
+    average = 0;
+}
+```

@@ -19,8 +19,8 @@ repositories {
 }
 
 dependencies {
-    implementation 'com.github.danyazero.obsession:obsession-spring-boot-starter:v0.3.3'
-    annotationProcessor 'com.github.danyazero.obsession:processor:v0.3.3'
+    implementation 'com.github.danyazero.obsession:obsession-spring-boot-starter:v0.3.4'
+    annotationProcessor 'com.github.danyazero.obsession:processor:v0.3.4'
 }
 ```
 
@@ -121,7 +121,7 @@ public ReactiveView render() {
                     .checked(task.get().done())
                     .onClick(() -> task.set(Task::done, !task.get().done()))),
             span(Text.of(task.get().title())),
-            button(it -> it.onClick(() -> task.remove()), Text.of("Delete"))
+            button(it -> it.onClick(task::remove), Text.of("Delete"))
     );
 }
 ```
@@ -386,8 +386,10 @@ void load(TaskService service) {
 }
 
 // in render():
-new NewTask(task -> tasks.add(task)),
+new NewTask(tasks::add),
 ```
+
+`tasks::add` is a short form of `task -> tasks.add(task)`.
 
 The request takes some time. To show it, `NewTask` reads the status of its handler:
 

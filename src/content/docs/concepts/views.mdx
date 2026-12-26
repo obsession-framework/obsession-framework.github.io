@@ -81,8 +81,14 @@ such as `<b>Hello</b>` shows as these characters, not as bold text. There is no 
 into the page, and this is a safety decision.
 
 The browser and the server write a number in the same form. Division of two `int` values gives an
-`int` in the browser too, as in Java. A `double` prints as Java prints it, so `1.0` stays `1.0`
-in the browser.
+`int` in the browser too, as in Java. A `double` and a `float` print as Java prints them, so `1.0`
+stays `1.0` in the browser. To show a number that is not an `int`, join it to a `String` or use
+`String.valueOf(price)`.
+
+Text can contain a `String`, a number, a `boolean` or an enum constant. An enum with its own
+`toString()` and any other object, such as a record or a `LocalDate`, are refused with
+`OBS-VALUE-TEXT-OBJECT`, because the browser does not have their `toString()` method. Write a component of
+the record, or make the text of a date in a loader and keep it in state.
 
 ## Conditions
 
@@ -133,6 +139,7 @@ must be different from the names of the fields.
 ## Values that the view can read
 
 Inside a view you can use literals, `@State` fields, props, local variables, `static final`
-constants, enum constants, the components of a record (`task.title()`), and the operators that
-behave the same in Java and in JavaScript. The page [Java you can write](/reference/java-subset/)
-gives the full list, and the reason for each limit.
+constants, enum constants, the components of a record (`task.title()`), the operators, casts between
+types of numbers, and a set of standard methods, such as `title.isBlank()` or `a.equals(b)`. Compare
+two strings with `equals`; the compiler refuses `==` between them. The page [Java you can
+write](/reference/java-subset/) gives the full list, and the reason for each limit.

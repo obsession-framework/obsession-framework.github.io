@@ -23,9 +23,27 @@ public ReactiveView render() {
 }
 ```
 
-`ReactiveList` is a `java.util.List`, so a loader can fill it from any collection with
-`ReactiveList.copyOf(...)`. Its other methods are special: the processor reads them and translates
-them into list operations of the browser.
+`ReactiveList` is not a `java.util.List`. It has only the methods that this page describes, because the
+processor translates them into list operations of the browser. A loader fills it from any collection
+with `ReactiveList.copyOf(...)`. In code that runs on the server, such as a loader, you can go over
+the items with a `for` loop, or get a `java.util.List` with `toList()`:
+
+```java
+@Load
+void load(TaskService service) {
+    tasks = ReactiveList.copyOf(service.findAll());
+    hours = tasks.toList().stream().mapToInt(Task::hours).sum();
+}
+```
+
+A `ReactiveList` cannot hold `null`. `ReactiveList.of(...)`, `ReactiveList.copyOf(...)` and `add(...)`
+throw a `NullPointerException` for a `null` item.
+
+<Aside type="caution" title="Give the list a first value">
+A field that has no list is `null`, as in Java, and a view that reads it fails with a
+`NullPointerException`. Give the field a value in its declaration, for example `ReactiveList.of()`,
+or in a loader. `ReactiveList.copyOf(null)` gives an empty list.
+</Aside>
 
 ## Show a list with each
 
@@ -77,7 +95,7 @@ public class TaskRow implements ReactiveComponent {
                         .checked(task.get().done())
                         .onClick(() -> task.set(Task::done, !task.get().done()))),
                 span(Text.of(task.get().title())),
-                button(it -> it.onClick(() -> task.remove()), Text.of("Delete"))
+                button(it -> it.onClick(task::remove), Text.of("Delete"))
         );
     }
 }
@@ -139,9 +157,23 @@ void add() {
 }
 ```
 
-A child that must add an item, for example a form, calls a callback of the owner. The tutorial
-step [Add a task](/guides/todo/#add-a-task) shows this pattern. To replace the whole list, assign
-a new list to the field, for example `tasks = ReactiveList.of();`.
+A child that must add an item, for example a form, calls a callback of the owner. When the child
+gives the complete item, the callback can be a reference to the action: `new NewTask(tasks::add)`. The
+tutorial step [Add a task](/guides/todo/#add-a-task) shows this pattern.
+
+## Remove many items
+
+`removeIf(condition)` removes all items that match a condition, and `clear()` removes all items. They
+follow the same rule as `add(...)`: only the owner of the list can call them, in a handler.
+
+```java
+button(it -> it.onClick(() -> tasks.removeIf(Task::done)), Text.of("Delete the done tasks"))
+button(it -> it.onClick(tasks::clear), Text.of("Delete all"))
+```
+
+`removeIf(...)` returns `true` when it removed something, as in Java. To replace the whole list, assign
+a new list to the field, for example `tasks = ReactiveList.copyOf(service.findAll());` in a server
+handler.
 
 ## Filter and sort what the user sees
 
@@ -163,17 +195,33 @@ click that changes `showAll` changes what the user sees, but `tasks` still has a
 in the filtered view still changes its item in the original list through its `Ref`.
 
 A few rules follow from the fact that the browser runs these steps. The condition of `where` is a
-lambda with one parameter and one expression. `sortedBy` takes one component of the record, and its
-type must sort in the same way in Java and in JavaScript: a `String`, a primitive or its wrapper, a
-local date or time, or an `Instant`. A `null` value goes to the end.
+lambda with one parameter and one expression, or a reference to a `boolean` component of the record,
+such as `Task::done`. The conditions of `count(...)` and `removeIf(...)` have the same form.
+`sortedBy` takes one component of the record, and its type must sort in the same way in Java and in
+JavaScript: a `String`, a primitive or its wrapper, a local date or time, or an `Instant`. A `null`
+value goes to the end.
 
-## Read the size
+## Read the size and the sum
 
 `size()`, `isEmpty()` and `count(condition)` read the list in the view. They change with the list:
 
 ```java
 footer(Text.of(tasks.count(t -> !t.done()) + " left"))
 ```
+
+`sumOfInt(value)` and `sumOfDouble(value)` add one value of each item. The value is a component of the
+record, or a lambda with one expression:
+
+```java
+record Line(int id, String name, int qty, double price) { }
+
+p(Text.of("Items: " + lines.sumOfInt(Line::qty))),
+p(Text.of("Total: " + lines.sumOfDouble(line -> line.qty() * line.price())))
+```
+
+The sum of an empty list is `0`. A sum of `int` values overflows as in Java. You can also use the sum
+on a filtered list, for example `lines.where(Line::paid).sumOfDouble(Line::price)` for a record with
+the component `paid`.
 
 To show a view when nothing is in the list, put `empty(...)` directly after `each(...)`:
 
@@ -187,8 +235,8 @@ ul(
 ## Lists in child components
 
 A parent can give a list to a child as a prop. The child can show it, filter it and read its size,
-but it cannot add to it. When the child must change the list, give it a callback. Each row of the
-child can still change its own item through its `Ref`.
+but it cannot add to it, clear it or remove items with `removeIf(...)`. When the child must change
+the list, give it a callback. Each row of the child can still change its own item through its `Ref`.
 
 <Aside type="note">
 A component that is a row of a list cannot have a loader. The browser creates rows when items
@@ -202,8 +250,10 @@ appear, and a loader runs only on the server. Load the data in the page and give
 | `OBS-VIEW-EACH-KEY-UNSUPPORTED` | The key is not a component of the record. |
 | `OBS-VIEW-EACH-KEY-TYPE` | The key is not a `String` or a primitive. |
 | `OBS-VIEW-EACH-ROOT-UNSUPPORTED` | A row has more than one root. |
-| `OBS-VALUE-LIST-ACTION-NOT-STATE` | The component adds to a list that it does not keep in a `@State` field. |
-| `OBS-VALUE-LIST-ACTION-OUTSIDE-HANDLER` | `add(...)` is outside an event handler. |
+| `OBS-VALUE-LIST-ACTION-NOT-STATE` | The component changes a list that it does not keep in a `@State` field. |
+| `OBS-VALUE-LIST-ACTION-OUTSIDE-HANDLER` | `add(...)`, `clear()` or `removeIf(...)` is outside an event handler. |
+| `OBS-VALUE-LIST-PREDICATE-UNSUPPORTED` | A condition is not a lambda with one expression or a component of the record. |
+| `OBS-VALUE-LIST-SUM-UNSUPPORTED` | The value of a sum is not a lambda with one expression or a component of the record. |
 | `OBS-VALUE-LIST-WITHOUT-OWNER` | A list is made in the view and has no field that keeps it. |
 | `OBS-VALUE-REF-BARE` | A `Ref` is used as a value without `get()` or another method. |
 | `OBS-VALUE-REF-FIELD-TYPE-MISMATCH` | `set(...)` gives a value of the wrong type. |

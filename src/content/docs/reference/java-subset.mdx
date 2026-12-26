@@ -13,8 +13,9 @@ by place. Each limit has a reason, and the reason is always one of these three:
    so they cannot contain statements that only make sense when they run.
 2. **The browser has no JVM.** A call of a Java method cannot run in the browser, unless it is a
    method that Obsession knows and translates.
-3. **The two languages must agree.** An operation that gives a different result in Java and in
-   JavaScript is refused, so that the server and the browser always show the same value.
+3. **The two languages must agree.** The server and the browser must always show the same value. When
+   an operation gives a different result in JavaScript, Obsession writes it so that it gives the result
+   of Java, or the compiler refuses it.
 
 ## Where the limits apply
 
@@ -47,28 +48,80 @@ A value in the view, in a style or in a handler can be one of these:
 - a list from `ReactiveList.of(...)`;
 - the methods of `ReactiveList`, `Ref` and `HandlerStatus` that the pages about
   [lists](/concepts/lists/) and [server handlers](/server/handlers/) describe;
+- a call of one of the [standard methods](#methods-that-you-can-call) below;
+- a [cast](#casts) between types of numbers;
 - the conditional operator `a ? b : c` of any of these.
 
-You cannot call a method of `String`, of a collection, or of your own class in a value. You cannot
-create an object other than a record, because the browser does not run constructors: a record
-becomes a plain JavaScript object with the same fields.
+You cannot call a method of a collection or of your own class in a value. (In a handler, you can call
+the methods of the component.) You cannot create an object other than a record, because the browser
+does not run constructors: a record becomes a plain JavaScript object with the same fields.
+
+## Methods that you can call
+
+Obsession writes these methods again in JavaScript, with the same result as in Java:
+
+| Type | Methods |
+| --- | --- |
+| `String` | `length()`, `isEmpty()`, `isBlank()`, `contains(text)`, `startsWith(text)`, `endsWith(text)`, `substring(begin)`, `substring(begin, end)`, `trim()`, `strip()`, `toUpperCase()`, `toLowerCase()`, `equals(other)`, `equalsIgnoreCase(other)`, `String.valueOf(value)` |
+| `Integer`, `Long`, `Double`, `Boolean` | `equals(other)` |
+| an enum | `name()`, `equals(other)` |
+
+`toUpperCase()` and `toLowerCase()` use `Locale.ROOT` on the server, so the result does not depend on the
+language of the server or of the user. The two sides of `equals` must have the same type:
+`id.equals(5)` for a `Long id` is always `false` in Java, so the compiler reports
+`OBS-VALUE-EQUALS-TYPE-MISMATCH`. Another method of these types, such as `replace(...)`, gives the error
+`OBS-VALUE-STANDARD-CALL-UNSUPPORTED`, which lists the methods that you can use.
 
 ## Operators
 
-These operators are available: `+`, `-`, `*`, `/`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `&&`, `||`, `!`
-and unary `-`. In a handler you can also use `=`, `+=`, `-=`, `*=`, `/=`, `++` and `--`.
+These operators are available: `+`, `-`, `*`, `/`, `%`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `&&`, `||`,
+`!` and unary `-` and `+`. In a handler you can also use `=`, `+=`, `-=`, `*=`, `/=`, `%=`, `++` and
+`--`.
 
 The bitwise and shift operators are not available, because JavaScript converts their operands to
-32-bit integers, and the result for a `long` would differ from Java. The remainder operator `%` is
-not available in this release.
+32-bit integers, and the result for a `long` would differ from Java.
 
-Some operators need care to give the Java result in JavaScript, and Obsession handles them for you.
-The division of two integers truncates, as in Java: `7 / 2` is `3` in the browser too. A `double`
-prints as in Java, so `1.0` does not become `1`. String concatenation with `+` works as in Java.
+`==` and `!=` compare primitives, enums, and any value with `null`. Between two other objects, such as
+two strings, two `Integer` values or two records, `==` tells in Java if they are the same object, and
+the browser cannot tell this. The compiler refuses it with `OBS-VALUE-REFERENCE-COMPARISON`. Compare
+strings and wrappers with `equals`, and compare records by their components.
 
-`==` on strings compares the text in the browser and the object in Java. Avoid it in the view and in
-styles, which also run in Java on the server. See the note on the page
-[Event handlers](/concepts/handlers/#events).
+## Numbers
+
+JavaScript has only one type of number, a `double`. Obsession writes the arithmetic so that the
+browser gives the result of Java:
+
+- `int`, `short` and `byte` overflow as in Java. The largest `int` plus one is the smallest `int`.
+- The division and the remainder of two integers truncate: `7 / 2` is `3`, and `-7 % 3` is `-1`.
+- An integer division by zero throws an `ArithmeticException`.
+- A `float` has the precision of a `float`.
+- A `double` and a `float` print as in Java, so `1.0` does not become `1`.
+
+<Aside type="caution" title="Large long values">
+A `long` is a `double` in the browser, so it is exact only up to 2<sup>53</sup> (about 9 × 10<sup>15</sup>),
+and it does not overflow. An id that can be larger, for example a random 64-bit id, changes on its way
+to the browser. Keep such an id in a `String`.
+</Aside>
+
+## Casts
+
+You can cast a number, or its wrapper, to `byte`, `short`, `int`, `long`, `float` or `double`. The result
+is the same as in Java: `(int) 3.9` is `3`, and `(byte) 200` is `-56`. A cast to `char` or of an object
+is refused with `OBS-VALUE-CAST-UNSUPPORTED`.
+
+## Text
+
+The operator `+` with a `String`, and `String.valueOf(value)`, make text from a `String`, a number, a
+`boolean`, `null` or an enum constant. Any other object, and an enum with its own `toString()`, is refused
+with `OBS-VALUE-TEXT-OBJECT`, because the browser does not have the `toString()` method of Java.
+
+## Null
+
+A `null` behaves as in Java. When you call a method on it, read a component of it, or use it where a
+primitive value is necessary, the code throws a `NullPointerException`, on the server and in the browser.
+When this happens while the server renders a view, the user sees the [error page](/server/errors/).
+Thus, compare a value that can be
+`null` before you use it: `name == null ? "" : name.trim()`.
 
 ## Statements in render()
 
@@ -84,8 +137,8 @@ A handler can contain these statements:
 
 - local variable declarations;
 - assignments, compound assignments, `++` and `--`;
-- calls of methods of the component, of callbacks, of `ReactiveList.add`, of the actions of a `Ref`
-  and of `clearError`;
+- calls of methods of the component, of callbacks, of `add`, `clear` and `removeIf` of a
+  `ReactiveList`, of the actions of a `Ref` and of `clearError`;
 - calls that use a Spring bean (they run on the server);
 - `if` and `else`;
 - `try`, `catch` and `finally`;
@@ -94,9 +147,14 @@ A handler can contain these statements:
 Loops, `switch`, `throw`, `synchronized` and labels are not available. The parameter of a `catch`
 clause permits only `getMessage()` and `details()`.
 
-A method that a handler calls must be declared in the component, must return `void`, must not be
-overloaded and must not be a loader. The processor copies its body into the handler, so methods
-cannot call each other in a cycle.
+A method that a handler calls must be declared in the component and must not be a loader. It can return
+a value. The processor copies its body into the handler, so methods cannot call each other in a cycle.
+A method that is itself the handler, as in `onClick(this::save)`, must also return `void` and must not be
+overloaded.
+
+The value of an event can also be a conditional operator of two handlers, `null`, or a reference to an
+action of a list or a row. The page [Event handlers](/concepts/handlers/#choose-a-handler) shows these
+forms.
 
 ## Styles
 

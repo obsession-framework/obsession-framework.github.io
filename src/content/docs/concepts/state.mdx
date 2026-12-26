@@ -58,11 +58,12 @@ can assign any `@State` field, for example with data from a database. The page
 When the server renders the page, it writes the current value of every state field into the page
 as JSON. The browser reads this JSON and starts from exactly these values. The values from the
 server replace the initializers, the loaders do not run again, and the browser does not ask the
-server.
+server. A `@State` field that neither the view nor a handler uses stays on the server, because the
+browser does not need it.
 
 <Aside type="caution" title="State is visible">
-The values of all `@State` fields and props go into the HTML of the page, so every user can read
-them. Do not keep a password, a token or other secret data in state. Keep such data on the server,
+The values of the `@State` fields and props that a component uses go into the HTML of the page, so
+every user can read them. Do not keep a password, a token or other secret data in state. Keep such data on the server,
 and use it in a [server handler](/server/handlers/).
 </Aside>
 
@@ -71,7 +72,12 @@ and use it in a [server handler](/server/handlers/).
 State travels as JSON from the server to the browser, and from the browser to the server in a
 server call. For this reason a state field must have a type that both sides read in the same way:
 a primitive or its wrapper, a `String`, an enum, a record of such values, a `ReactiveList`, or a
-date and time type of `java.time`. An enum travels as the name of its constant.
+date and time type of `java.time`. An enum travels as the name of its constant. A function, such as a
+`Runnable`, cannot be state. Keep a `boolean` or an enum, and
+[choose the handler](/concepts/handlers/#choose-a-handler) at the event.
+
+A value that is `null` on the server is `null` in the browser too. `NaN` and the infinite values of a
+`double` also arrive without a change.
 
 Records are the normal way to keep structured data. A record cannot change, so you change the
 field that holds it. A component can create a record with its canonical constructor:

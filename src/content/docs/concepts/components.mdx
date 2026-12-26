@@ -50,12 +50,34 @@ explain both.
 
 The field `name` above is a **prop**. A prop is a field that the constructor sets from one of its
 parameters. The processor finds the props when it reads the constructor, so the constructor must
-be simple. It can only assign parameters to fields, in the form `this.field = parameter`, and call
-another constructor with `this(...)` or `super(...)`.
+be simple. It can only assign parameters to fields, in the form `this.field = parameter`, and pass its
+parameters to another constructor with `this(...)`.
 
 This rule exists because the browser also creates components, for example when a new row appears in
 a list. The browser does not run your Java constructor. It only knows which parameter goes into
 which field. If you must compute a value, compute it in the parent and pass the result.
+
+A prop can be optional. Give the field a value in its declaration, and add a constructor that does not
+set it. The field then keeps the value of the declaration:
+
+```java
+public class Avatar implements ReactiveComponent {
+
+    String url;
+    int size = 32;
+
+    public Avatar(String url) {
+        this.url = url;
+    }
+
+    public Avatar(String url, int size) {
+        this.url = url;
+        this.size = size;
+    }
+
+    // render() ...
+}
+```
 
 A prop belongs to the parent. The child can read it, but it cannot assign it. When the parent gives
 a value that depends on its state, the prop follows that state: when the state of the parent
@@ -76,6 +98,26 @@ Do not make a prop or a `@State` field `private`. The generated renderer is a cl
 package, and it reads the fields directly, without reflection. The compiler reports
 `OBS-COMPONENT-FIELD-PRIVATE` for a private field.
 </Aside>
+
+## A record as a component
+
+A component that has only props can be a record. The components of the record are the props, and you do
+not write the fields and the constructor:
+
+```java
+public record Greeting(String name) implements ReactiveComponent {
+
+    @Override
+    public ReactiveView render() {
+        return p(Text.of("Hello, " + name));
+    }
+}
+```
+
+Such a component can also have handlers, callbacks, content and a `Ref`, so a record can be the row of
+a list. It cannot have `@State` or `@Bound`, because the fields of a record never change. It cannot
+declare its own accessor, such as `name()`, or a constructor that changes a value, because the browser
+gets the values as the parent gave them. `StaticComponent` and `HeadComponent` can be records too.
 
 ## State of its own
 
@@ -139,6 +181,30 @@ This pattern keeps each component responsible for its own data. `NewTask` knows 
 list. The page owns the list, so only the page changes it. A callback runs in the browser, and the
 child can call it only from an event handler, not from `render()`.
 
+A callback can return a value. Use this when the child must ask the parent before it does something.
+The parent gives a lambda or a method of its own:
+
+```java
+// child: Predicate<String> isFree, Consumer<String> onAdd
+void add() {
+    if (!isFree.test(title)) {
+        error = "This title exists";
+        return;
+    }
+    onAdd.accept(title);
+}
+
+// parent
+boolean isFree(String title) {
+    return tasks.count(t -> t.title().equals(title)) == 0;
+}
+
+new NewTask(this::isFree, title -> tasks.add(new Task(nextId++, title, false)))
+```
+
+A callback stays the same while the component exists, so the parent cannot select it with a
+conditional operator. Give one callback and put the condition into it.
+
 A handler can be a prop too. In this example a button gets the handler from its parent and puts
 it on the element:
 
@@ -159,6 +225,13 @@ public class ActionButton implements ReactiveComponent {
     }
 }
 ```
+
+The parent can give `null` when the button has no action. The page
+[Event handlers](/concepts/handlers/#choose-a-handler) shows how the element itself selects a handler.
+
+A `BrowserHandler` cannot take a Spring bean. When the parent gives a handler that uses a bean, the
+type of the prop must be a server handler, for example `ServerHandler<TaskService>`. If it is not, the
+compiler reports `OBS-VIEW-COMPONENT-ARGUMENT-SERVER`.
 
 ## Content: pass a part of the view into a component
 
@@ -254,5 +327,9 @@ The compiler checks these rules, and each rule has an `OBS-` error:
 | A component does not assign its props. | `OBS-VALUE-PROP-ASSIGNED` |
 | Fields that the view reads are not `private`. | `OBS-COMPONENT-FIELD-PRIVATE` |
 | A child is created with `new Name(...)`, without a class body. | `OBS-VIEW-COMPONENT-UNSUPPORTED` |
+| The arguments of `new Name(...)` fit a constructor. | `OBS-VIEW-COMPONENT-CONSTRUCTOR` |
+| A component declares its own `render()` and does not extend a class. | `OBS-COMPONENT-RENDER-MISSING`, `OBS-COMPONENT-EXTENDS-CLASS` |
+| A component is a top-level class. It can share a file with another class. | `OBS-COMPONENT-NESTED` |
+| A type that you declare inside a component is not `private`. | `OBS-COMPONENT-TYPE-PRIVATE` |
 | A component does not contain itself, also through other components. | `OBS-LINK-COMPONENT-CYCLE` |
 | Names that you write do not contain `$`. | `OBS-COMPONENT-NAME-WITH-DOLLAR` |

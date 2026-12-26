@@ -34,12 +34,16 @@ their output through the `javac` file manager.
 ## Run time
 
 `runtime-java` writes pages on the server and dispatches server calls. It has no dependency on
-Spring. `escape` holds the escaping of text, attributes and URLs, and the text of list keys. The
-Java and the JavaScript versions of these functions run against the same conformance tests, so the
-server and the browser escape a value in the same way.
+Spring. `escape` holds the escaping of text, attributes and URLs, and the text of list keys.
 
 `runtime-js` is the browser runtime, written in TypeScript. It is built with esbuild into one file
-and packed into a JAR as a resource.
+and packed into a JAR as a resource. It also contains the operations of Java that JavaScript does
+differently: the division of integers, the text of a `double` and a `float`, and some methods of
+`String`.
+
+The operations that exist in Java and in JavaScript, such as escaping, casts and the text of
+numbers, run against the same conformance tests, so the server and the browser give the same
+result.
 
 `spring` is the Spring Boot starter, published as `obsession-spring-boot-starter`. It reads the
 indexes of pages and actions at startup, maps the routes, serves the bundles, and connects the Spring

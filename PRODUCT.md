@@ -24,7 +24,7 @@ Readers work in IntelliJ / Gradle / Spring Boot. They will copy the Gradle snipp
 
 ## Capabilities and Constraints
 
-- Requires Java 21 and Spring Boot 4.2 with Spring MVC. Published via JitPack (`com.github.danyazero.obsession:obsession-spring-boot-starter`, `processor`), current release v0.3.2.
+- Requires Java 21 and Spring Boot 4.2 with Spring MVC. Published via JitPack (`com.github.danyazero.obsession:obsession-spring-boot-starter`, `processor`), current release v0.3.4.
 - Features: components, `@State`, `ReactiveList` with keyed `each(...)`, `where/sortedBy/reversed/empty`, `Ref<T>` row edits, typed scoped styles with `when(...)`, server rendering with hydration, `@Load` loaders taking Spring beans, server handlers with `isPending/isFailed/errorOf`, `@Head`, `@Page` routing, compile-time `OBS-*` diagnostics, Spring Boot auto-configuration.
 - `render()` must stay within the subset the processor understands.
 - Source: https://github.com/danyazero/obsession. Demos: obsession-starter, obsession-todo.

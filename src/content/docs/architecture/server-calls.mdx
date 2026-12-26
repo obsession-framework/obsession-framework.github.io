@@ -51,6 +51,10 @@ A result has one of three forms. `{}` means that the run has no result, for exam
 `tasks.add(...)`. `{"set": {"total": 42}}` gives the value of a variable that the run assigned, for
 example `total = service.count();`.
 
+JSON has no form for `NaN` and the infinite numbers. The server writes them as an object with one
+field, for example `{"$double": "NaN"}`, in a result and in the state of the page, and the browser
+reads it back as a number.
+
 When a run throws an exception, the server stops at that run. It still answers with `200`, because
 the request itself was correct, and adds an `error`:
 
@@ -67,9 +71,9 @@ the request itself was correct, and adds an `error`:
 }
 ```
 
-`at` is the index of the failed run. `types` lists the class of the exception and all its
-superclasses, so that a `catch` clause in the browser can match a superclass. `details` is present
-only when the exception implements `ErrorDetails`.
+`at` is the index of the failed run. `message` is `null` when the exception has no message. `types`
+lists the class of the exception and all its superclasses, so that a `catch` clause in the browser
+can match a superclass. `details` is present only when the exception implements `ErrorDetails`.
 
 ## What the browser does with the answer
 
