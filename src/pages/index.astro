@@ -204,6 +204,8 @@ const COPY_ICON =
 		<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
 		<link rel="preload" href="/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin />
 		<link rel="preload" href="/fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin />
+		{/* Analytics. The docs pages get the same script from astro.config.mjs. */}
+		<script is:inline data-goatcounter="https://obsession.goatcounter.com/count" defer src="https://gc.zgo.at/count.js"></script>
 	</head>
 	<body>
 		<a class="skip" href="#main">Skip to content</a>
@@ -219,7 +221,7 @@ const COPY_ICON =
 					<a href="#examples">Examples</a>
 				</nav>
 				<div class="nav__end">
-					<a class="nav__gh" href={REPO} aria-label="Obsession on GitHub">
+					<a class="nav__gh" href={REPO} data-goatcounter-click="click-github" data-goatcounter-title="Click: GitHub" aria-label="Obsession on GitHub">
 						<svg viewBox="0 0 16 16" aria-hidden="true"
 							><path
 								fill="currentColor"
@@ -256,7 +258,7 @@ const COPY_ICON =
 					<li><span>Language</span>Java 21</li>
 					<li><span>Runs on</span>Spring Boot 4.2</li>
 					<li><span>Web stack</span>Spring MVC</li>
-					<li><span>Published on</span><a href={JITPACK}>JitPack</a></li>
+					<li><span>Published on</span><a href={JITPACK} data-goatcounter-click="click-jitpack" data-goatcounter-title="Click: JitPack">JitPack</a></li>
 				</ul>
 			</div>
 
@@ -433,7 +435,7 @@ const COPY_ICON =
 					<p class="lead__text">Two small projects. Each one runs with <code>./gradlew bootRun</code>.</p>
 				</header>
 				<div class="repos">
-					<a class="repo" href={STARTER}>
+					<a class="repo" href={STARTER} data-goatcounter-click="click-starter" data-goatcounter-title="Click: obsession-starter">
 						<span class="repo__name">obsession-starter</span>
 						<span class="repo__text">
 							The smallest Obsession application: a counter on one page. It shows @State, styles that change with the state,
@@ -441,7 +443,7 @@ const COPY_ICON =
 						</span>
 						<span class="repo__more">Clone the starter <Fragment set:html={ARROW} /></span>
 					</a>
-					<a class="repo" href={TODO_DEMO}>
+					<a class="repo" href={TODO_DEMO} data-goatcounter-click="click-todo-demo" data-goatcounter-title="Click: obsession-todo">
 						<span class="repo__name">obsession-todo</span>
 						<span class="repo__text">
 							A todo list. It shows a ReactiveList in a @State field, a row that changes and removes its own task, a child
@@ -467,10 +469,10 @@ const COPY_ICON =
 				<nav aria-label="Footer">
 					<a href={DOCS}>Docs</a>
 					<a href={GUIDE}>Guide</a>
-					<a href={REPO}>GitHub</a>
-					<a href={STARTER}>obsession-starter</a>
-					<a href={TODO_DEMO}>obsession-todo</a>
-					<a href={JITPACK}>JitPack</a>
+					<a href={REPO} data-goatcounter-click="click-github" data-goatcounter-title="Click: GitHub">GitHub</a>
+					<a href={STARTER} data-goatcounter-click="click-starter" data-goatcounter-title="Click: obsession-starter">obsession-starter</a>
+					<a href={TODO_DEMO} data-goatcounter-click="click-todo-demo" data-goatcounter-title="Click: obsession-todo">obsession-todo</a>
+					<a href={JITPACK} data-goatcounter-click="click-jitpack" data-goatcounter-title="Click: JitPack">JitPack</a>
 				</nav>
 				<span class="footer__note">{VERSION}, pre-1.0</span>
 			</div>

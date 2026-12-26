@@ -10,6 +10,18 @@ export default defineConfig({
 		starlight({
 			title: 'Obsession',
 			favicon: '/favicon.svg',
+			/* Analytics. The home page has its own head, so src/pages/index.astro has the same script.
+			   `defer`, not `async`: a cached async script can run before the links with data-goatcounter-click exist. */
+			head: [
+				{
+					tag: 'script',
+					attrs: {
+						'data-goatcounter': 'https://obsession.goatcounter.com/count',
+						defer: true,
+						src: 'https://gc.zgo.at/count.js',
+					},
+				},
+			],
 			components: {
 				ThemeProvider: './src/components/starlight/ThemeProvider.astro',
 				ThemeSelect: './src/components/starlight/ThemeSelect.astro',
